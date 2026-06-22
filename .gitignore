@@ -1,0 +1,12 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+
+# Throwaway spike (de-risking only; not part of the app)
+spike/
+
+# Internal working notes — not part of the portfolio deliverable
+CLAUDE.md
+SESSION_STATE.md

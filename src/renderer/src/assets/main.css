@@ -1,0 +1,126 @@
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #16181d;
+  --panel: #1e2128;
+  --border: #2c313a;
+  --text: #e6e6e6;
+  --muted: #8a8f98;
+  --accent: #3b82f6;
+  --stop: #ef4444;
+  --good: #4ade80;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 40px 24px;
+}
+
+.header h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.tagline {
+  margin: 0 0 24px;
+  color: var(--muted);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+.field {
+  margin-bottom: 16px;
+}
+.field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.field select {
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 14px;
+  color: var(--text);
+  background: #14161b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.field select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  cursor: pointer;
+  transition: filter 0.12s ease;
+}
+.btn:hover {
+  filter: brightness(1.08);
+}
+.btn-start {
+  background: var(--accent);
+}
+.btn-stop {
+  background: var(--stop);
+}
+
+.meter {
+  height: 10px;
+  margin: 20px 0 12px;
+  background: #14161b;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--good), #facc15 75%, var(--stop));
+  border-radius: 6px;
+  transition: width 0.06s linear;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.stat {
+  margin: 12px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin: 12px 0 0;
+  color: var(--stop);
+  font-size: 13px;
+}

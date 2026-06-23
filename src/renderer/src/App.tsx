@@ -9,6 +9,73 @@ import {
   type VoicePreset
 } from './audio/effects'
 
+// Monoline glyphs for the voice cards. UI-only (the engine/preset data stay
+// untouched); they inherit the card's colour via currentColor, so they tint to
+// amber on the active card. Keyed by preset id with a generic waveform fallback,
+// so new voices render without needing a bespoke icon.
+const Glyph = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
+  <svg
+    viewBox="0 0 24 24"
+    width="26"
+    height="26"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {children}
+  </svg>
+)
+
+const VOICE_ICONS: Record<string, React.JSX.Element> = {
+  none: (
+    <Glyph>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M6 11a6 6 0 0 0 12 0" />
+      <line x1="12" y1="17" x2="12" y2="21" />
+      <line x1="8" y1="21" x2="16" y2="21" />
+    </Glyph>
+  ),
+  chipmunk: (
+    <Glyph>
+      <path d="M6 13l6-6 6 6" />
+      <path d="M6 18l6-6 6 6" />
+    </Glyph>
+  ),
+  deep: (
+    <Glyph>
+      <path d="M6 6l6 6 6-6" />
+      <path d="M6 11l6 6 6-6" />
+    </Glyph>
+  ),
+  robot: (
+    <Glyph>
+      <path d="M2 14h4V10h4v4h4V10h4v4h4" />
+    </Glyph>
+  ),
+  hall: (
+    <Glyph>
+      <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <path d="M10 8a6 6 0 0 1 0 8" />
+      <path d="M13.5 5a10 10 0 0 1 0 14" />
+    </Glyph>
+  ),
+  monster: (
+    <Glyph>
+      <path d="M12 5v8" />
+      <path d="M8 10l4 4 4-4" />
+      <path d="M5 18a9 7 0 0 1 14 0" />
+    </Glyph>
+  )
+}
+
+const DEFAULT_ICON = (
+  <Glyph>
+    <path d="M3 12h3l2-5 3 10 2-7 2 4h6" />
+  </Glyph>
+)
+
 // Windows exposes pseudo-devices ('default'/'communications') alongside the
 // real ones; hide them and offer a single explicit "System default" instead.
 const realDevices = (list: DeviceInfo[]): DeviceInfo[] =>
@@ -144,21 +211,43 @@ function App(): React.JSX.Element {
 
   return (
     <div className="app">
-      <header className="header">
-        <h1>Voice Changer</h1>
-        <p className="tagline">M2 — effects: pick a voice, monitor + route to apps</p>
-      </header>
-
       <section className="card">
+        <header className="brandplate">
+          <div className="wordmark">
+            <h1>Timbre</h1>
+            <p className="tagline">Vocal effects unit</p>
+          </div>
+          <div className={`live ${running ? 'live-on' : ''}`}>
+            <span className="led" aria-hidden="true" />
+            <span className="live-label">{running ? 'Live' : 'Idle'}</span>
+          </div>
+        </header>
+
+        <div className="panel">
         <div className="field">
-          <label htmlFor="voice">Voice</label>
-          <select id="voice" value={voice.id} onChange={(e) => onVoiceChange(e.target.value)}>
-            {PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <span className="section-label" id="voice-label">
+            Voice
+          </span>
+          <div className="voice-grid" role="group" aria-labelledby="voice-label">
+            {PRESETS.map((p) => {
+              const active = p.id === voice.id
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`voice-card ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => onVoiceChange(p.id)}
+                >
+                  <span className="voice-led" aria-hidden="true" />
+                  <span className="voice-icon" aria-hidden="true">
+                    {VOICE_ICONS[p.id] ?? DEFAULT_ICON}
+                  </span>
+                  <span className="voice-name">{p.name}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {voice.nodes.length > 0 && (
@@ -286,6 +375,7 @@ function App(): React.JSX.Element {
 
         {running && <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>}
         {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
+        </div>
       </section>
 
       {showOnboarding && (

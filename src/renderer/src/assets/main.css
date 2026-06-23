@@ -1,87 +1,275 @@
+/* TIMBRE — vocal effects unit.
+   Design language: a flat "boutique pedal" enclosure. Petrol powder-coat body,
+   cream silkscreen labels, a single warm amber light source (the LIVE LED, the
+   active voice, the fader thumbs). Type is engineered-control-surface: Bahnschrift
+   for labels/wordmark, Segoe UI for body, Consolas for numeric readouts. All
+   three ship with Windows, so the look stays fully local (no font network calls).
+   Realism is intentionally restrained — no screws, no brushed-metal gradients;
+   depth comes from recessed wells and hairline seams only. */
+
 * {
   box-sizing: border-box;
 }
 
 :root {
   color-scheme: dark;
-  --bg: #16181d;
-  --panel: #1e2128;
-  --border: #2c313a;
-  --text: #e6e6e6;
-  --muted: #8a8f98;
-  --accent: #3b82f6;
-  --stop: #ef4444;
-  --good: #4ade80;
+
+  /* Enclosure */
+  --enclosure: #142420; /* deep petrol powder-coat — the body */
+  --faceplate: #1c302b; /* raised panel */
+  --well: #0d1614; /* recessed engraving: tracks, jacks, screw wells */
+  --edge: #0a1110; /* hard shadow edge */
+  --hairline: #2a4039; /* faint seam highlight */
+
+  /* Ink */
+  --silk: #ece6d6; /* cream silkscreen — primary text */
+  --steel: #7e9389; /* sage-grey — secondary / inactive */
+
+  /* Light source */
+  --amber: #f4a93c; /* the LED / live accent — the signature */
+  --amber-deep: #c9781e; /* amber edge / shadow */
+  --patch: #dc5a39; /* warm red — stop / alerts */
+  --good: #63b58c; /* signal-meter low end */
+
+  --font-display: 'Bahnschrift', 'DIN Next', 'Segoe UI Semibold', system-ui, sans-serif;
+  --font-body: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Consolas', 'Cascadia Mono', ui-monospace, monospace;
+
+  --radius: 14px;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  font-family: var(--font-body);
+  color: var(--silk);
+  /* Subtle vignette so the body reads as a curved enclosure, not dead-flat. */
+  background:
+    radial-gradient(120% 90% at 50% 0%, #1a2c27 0%, var(--enclosure) 60%) fixed,
+    var(--enclosure);
 }
 
 .app {
-  max-width: 560px;
+  max-width: 580px;
   margin: 0 auto;
-  padding: 40px 24px;
+  padding: 36px 24px 48px;
 }
 
-.header h1 {
-  margin: 0 0 4px;
-  font-size: 22px;
-}
-
-.tagline {
-  margin: 0 0 24px;
-  color: var(--muted);
-}
+/* --- Faceplate panel -------------------------------------------------------- */
 
 .card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 24px;
+  background: var(--faceplate);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  padding: 0;
+  /* Inset top highlight + outer drop = a panel sitting on the enclosure. */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 40px -24px #000;
+  overflow: hidden;
+}
+
+/* --- Brand plate ------------------------------------------------------------ */
+
+.brandplate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px 18px;
+  /* Engraved seam under the plate: a dark groove with a faint highlight below. */
+  border-bottom: 1px solid var(--edge);
+  box-shadow: 0 1px 0 var(--hairline);
+}
+
+.wordmark h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 30px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--silk);
+  /* The dot of the i could be the brand mark later; left plain for now. */
+}
+
+.wordmark .tagline {
+  margin: 3px 0 0;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--steel);
+}
+
+/* LIVE indicator: a jewel LED + status word. Dim when idle, amber when running. */
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--steel);
+}
+.live .led {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #243733;
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
+}
+.live.live-on {
+  color: var(--amber);
+}
+.live.live-on .led {
+  background: var(--amber);
+  border-color: var(--amber-deep);
+  box-shadow:
+    0 0 6px 1px rgba(244, 169, 60, 0.7),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5);
+}
+
+/* --- Panel body ------------------------------------------------------------- */
+
+.panel {
+  padding: 22px 24px 24px;
 }
 
 .field {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
-.field label {
+.field > label,
+.section-label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  letter-spacing: 0.18em;
+  color: var(--steel);
 }
+
+/* Recessed selects — like engraved jacks/readouts. */
 .field select {
   width: 100%;
-  padding: 9px 10px;
+  padding: 10px 34px 10px 12px;
+  font-family: var(--font-body);
   font-size: 14px;
-  color: var(--text);
-  background: #14161b;
-  border: 1px solid var(--border);
+  color: var(--silk);
+  background-color: var(--well);
+  /* Custom chevron tinted to --steel. */
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%237e9389' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 1px solid var(--edge);
   border-radius: 8px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
+.field select:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
 .field select:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
-/* Label + control on one line (used by the routing toggle). */
+/* Label + control on one line (routing toggle). */
 .field-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .field-row label {
   margin-bottom: 0;
 }
 
-/* Routing on/off switch: a styled checkbox. */
+/* --- Voice picker ----------------------------------------------------------- */
+
+.voice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 10px;
+}
+.voice-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 16px 10px 13px;
+  font-family: var(--font-display);
+  color: var(--steel);
+  background: linear-gradient(180deg, #213731, #1a2c28);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease,
+    box-shadow 0.12s ease,
+    transform 0.05s ease;
+}
+.voice-card:hover {
+  border-color: var(--hairline);
+  color: var(--silk);
+}
+.voice-card:active {
+  transform: translateY(1px);
+}
+.voice-card:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.voice-icon {
+  display: flex;
+  color: inherit;
+}
+.voice-name {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.2;
+  color: var(--silk);
+}
+
+/* Corner status LED — lit amber on the active card (mirrors the LIVE jewel). */
+.voice-led {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2c423b;
+  border: 1px solid var(--edge);
+}
+.voice-card.active {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: linear-gradient(180deg, rgba(244, 169, 60, 0.13), rgba(244, 169, 60, 0.04));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 16px -6px rgba(244, 169, 60, 0.6);
+}
+.voice-card.active .voice-name {
+  color: var(--amber);
+}
+.voice-card.active .voice-led {
+  background: var(--amber);
+  border-color: var(--amber-deep);
+  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.7);
+}
+
+/* --- Routing on/off switch -------------------------------------------------- */
+
 .switch {
   display: inline-flex;
   align-items: center;
@@ -97,11 +285,12 @@ body {
 }
 .switch-track {
   position: relative;
-  width: 38px;
+  width: 40px;
   height: 22px;
-  background: #14161b;
-  border: 1px solid var(--border);
+  background: var(--well);
+  border: 1px solid var(--edge);
   border-radius: 11px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   transition: background 0.15s ease;
 }
 .switch-track::after {
@@ -111,143 +300,198 @@ body {
   left: 2px;
   width: 16px;
   height: 16px;
-  background: var(--muted);
+  background: var(--steel);
   border-radius: 50%;
   transition:
     transform 0.15s ease,
-    background 0.15s ease;
+    background 0.15s ease,
+    box-shadow 0.15s ease;
 }
 .switch input:checked + .switch-track {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--amber-deep);
+  border-color: var(--amber-deep);
 }
 .switch input:checked + .switch-track::after {
-  transform: translateX(16px);
-  background: #fff;
+  transform: translateX(18px);
+  background: var(--amber);
+  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.6);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 .switch input:disabled + .switch-track {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 .switch-label {
-  font-size: 13px;
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--silk);
   font-variant-numeric: tabular-nums;
 }
 
-/* Per-effect parameter sliders, rendered from each effect's param specs. */
+/* --- Tuning faders ---------------------------------------------------------- */
+
 .effect-params + .effect-params {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+  box-shadow: 0 -1px 0 var(--hairline);
 }
 .param-group {
-  margin: 0 0 10px;
-  font-size: 12px;
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text);
+  letter-spacing: 0.16em;
+  color: var(--silk);
 }
 .param + .param {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 .param-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 .param-label {
-  font-size: 13px;
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--silk);
 }
 .param-val {
-  font-size: 13px;
-  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
   font-variant-numeric: tabular-nums;
 }
 .param input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 4px;
-  background: #14161b;
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  background: transparent;
   cursor: pointer;
+}
+/* Track styled on the pseudo with a box-shadow edge (no layout border), so the
+   track height is exactly 6px and the thumb can be centred on it precisely. */
+.param input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--well);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.5),
+    0 0 0 1px var(--edge);
 }
 .param input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 16px;
   height: 16px;
-  margin-top: -1px;
-  background: var(--accent);
+  /* Centre on the 6px track: (6 - 16) / 2 = -5px. */
+  margin-top: -5px;
+  background: var(--amber);
+  border: 1px solid var(--amber-deep);
   border-radius: 50%;
+  box-shadow: 0 0 5px 0 rgba(244, 169, 60, 0.5);
   cursor: pointer;
   transition: filter 0.12s ease;
 }
 .param input[type='range']::-webkit-slider-thumb:hover {
-  filter: brightness(1.15);
+  filter: brightness(1.12);
 }
+.param input[type='range']:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+
+/* --- Footswitch (start/stop) ------------------------------------------------ */
 
 .btn {
   margin-top: 4px;
-  font-size: 15px;
+  font-family: var(--font-display);
+  font-size: 14px;
   font-weight: 600;
-  padding: 12px 22px;
-  border: 0;
-  border-radius: 9px;
-  color: #fff;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 14px 22px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--enclosure);
   cursor: pointer;
-  transition: filter 0.12s ease;
+  transition:
+    filter 0.12s ease,
+    transform 0.05s ease;
 }
 .btn:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
+}
+.btn:active {
+  transform: translateY(1px);
 }
 .btn-start {
-  background: var(--accent);
+  width: 100%;
+  background: var(--amber);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 0 14px -2px rgba(244, 169, 60, 0.5);
 }
 .btn-stop {
-  background: var(--stop);
+  width: 100%;
+  background: var(--patch);
+  color: var(--silk);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 .btn-ghost {
   background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text);
+  border: 1px solid var(--hairline);
+  color: var(--silk);
+}
+.btn-ghost:hover {
+  filter: none;
+  background: rgba(255, 255, 255, 0.04);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: default;
   filter: none;
 }
-/* Anchor styled as a button (the VB-CABLE install link). */
 a.btn {
   display: inline-block;
   text-decoration: none;
   text-align: center;
 }
 
+/* --- Onboarding sub-panel --------------------------------------------------- */
+
 .onboarding {
   margin-top: 16px;
+  padding: 22px 24px 24px;
 }
 .onboarding-title {
   margin: 0 0 8px;
+  font-family: var(--font-display);
   font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .onboarding-body {
   margin: 0 0 12px;
-  color: var(--muted);
+  color: var(--steel);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 .onboarding-steps {
   margin: 0 0 18px;
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--steel);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -256,37 +500,45 @@ a.btn {
   gap: 10px;
   margin-bottom: 14px;
 }
+.onboarding-actions .btn {
+  width: auto;
+}
+
+/* --- Signal meter ----------------------------------------------------------- */
 
 .meter {
   height: 10px;
   margin: 20px 0 12px;
-  background: #14161b;
-  border: 1px solid var(--border);
+  background: var(--well);
+  border: 1px solid var(--edge);
   border-radius: 6px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }
 .meter-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--good), #facc15 75%, var(--stop));
+  background: linear-gradient(90deg, var(--good), var(--amber) 70%, var(--patch));
   border-radius: 6px;
   transition: width 0.06s linear;
 }
 
+/* --- Supporting text -------------------------------------------------------- */
+
 .hint {
   margin: 0;
-  color: var(--muted);
+  color: var(--steel);
   font-size: 13px;
+  line-height: 1.5;
 }
-
 .stat {
   margin: 12px 0 0;
-  color: var(--text);
-  font-size: 13px;
+  color: var(--silk);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-
 .error {
   margin: 12px 0 0;
-  color: var(--stop);
+  color: var(--patch);
   font-size: 13px;
 }

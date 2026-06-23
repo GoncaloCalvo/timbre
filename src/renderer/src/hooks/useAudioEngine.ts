@@ -9,7 +9,11 @@ import { AudioEngine } from '../audio/AudioEngine'
 export function useAudioEngine() {
   const engineRef = useRef<AudioEngine | null>(null)
   const monitorElRef = useRef<HTMLAudioElement | null>(null)
+  const cableElRef = useRef<HTMLAudioElement | null>(null)
   const rafRef = useRef<number | null>(null)
+  // Whether routing is enabled. The cable element always plays; we gate it by
+  // muting so "off" emits silence to its sink instead of leaking to default.
+  const cableEnabledRef = useRef(false)
 
   const [running, setRunning] = useState(false)
   const [level, setLevel] = useState(0)
@@ -31,10 +35,19 @@ export function useAudioEngine() {
         const engine = engineRef.current!
         await engine.start(inputDeviceId)
 
-        const el = monitorElRef.current
-        if (el) {
-          el.srcObject = engine.monitorStream
-          await el.play()
+        const monitorEl = monitorElRef.current
+        if (monitorEl) {
+          monitorEl.srcObject = engine.monitorStream
+          await monitorEl.play()
+        }
+
+        const cableEl = cableElRef.current
+        if (cableEl) {
+          cableEl.srcObject = engine.cableStream
+          // Honour the current routing state immediately so a fresh start never
+          // leaks the cable signal to the default sink before sinks are applied.
+          cableEl.muted = !cableEnabledRef.current
+          await cableEl.play()
         }
 
         setLatencyMs(engine.latencyMs)
@@ -47,24 +60,48 @@ export function useAudioEngine() {
     [tick]
   )
 
-  /** Route the monitor element to a chosen output device (live, no restart). */
-  const setMonitorSink = useCallback(async (deviceId: string) => {
-    const el = monitorElRef.current
-    if (el && typeof el.setSinkId === 'function') {
-      try {
-        await el.setSinkId(deviceId)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+  // setSinkId is HTMLMediaElement-only; route each <audio> element live, no
+  // restart. Shared by the monitor and cable outputs.
+  const setSink = useCallback(
+    async (el: HTMLAudioElement | null, deviceId: string): Promise<void> => {
+      if (el && typeof el.setSinkId === 'function') {
+        try {
+          await el.setSinkId(deviceId)
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
       }
-    }
+    },
+    []
+  )
+
+  /** Route the monitor element (you hear yourself) to a chosen output device. */
+  const setMonitorSink = useCallback(
+    (deviceId: string) => setSink(monitorElRef.current, deviceId),
+    [setSink]
+  )
+
+  /** Route the cable element (Discord/games hear you) to a chosen output device. */
+  const setCableSink = useCallback(
+    (deviceId: string) => setSink(cableElRef.current, deviceId),
+    [setSink]
+  )
+
+  // Enable/disable routing without restarting the pipe: the cable element keeps
+  // playing, but muting it emits silence to its sink. Tracked in a ref so a
+  // (re)start picks up the current state before play().
+  const setCableEnabled = useCallback((enabled: boolean) => {
+    cableEnabledRef.current = enabled
+    const el = cableElRef.current
+    if (el) el.muted = !enabled
   }, [])
 
   const stop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
 
-    const el = monitorElRef.current
-    if (el) el.srcObject = null
+    if (monitorElRef.current) monitorElRef.current.srcObject = null
+    if (cableElRef.current) cableElRef.current.srcObject = null
 
     engineRef.current?.stop()
     setRunning(false)
@@ -78,5 +115,17 @@ export function useAudioEngine() {
     }
   }, [])
 
-  return { running, level, latencyMs, error, start, stop, setMonitorSink, monitorElRef }
+  return {
+    running,
+    level,
+    latencyMs,
+    error,
+    start,
+    stop,
+    setMonitorSink,
+    setCableSink,
+    setCableEnabled,
+    monitorElRef,
+    cableElRef
+  }
 }

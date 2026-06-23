@@ -1,17 +1,20 @@
-// Web Audio pipe for M0: mic capture -> (passthrough, no effect) -> monitor.
+// Web Audio pipe (M1): mic capture -> (passthrough, no effect) -> TWO outputs.
 //
-// The monitor signal is routed through a MediaStreamAudioDestinationNode that
-// feeds a hidden <audio> element, NOT straight to AudioContext.destination.
-// Reason: setSinkId() (output-device routing, Step 4 / M1) only works on an
-// HTMLMediaElement. Building that shape now means routing slots in later
-// without reworking the graph. The effects chain (M2) goes between `source`
-// and `monitorDest`; the cable destination (M1) becomes a second fan-out.
+// Each output is a MediaStreamAudioDestinationNode feeding its own hidden
+// <audio> element, NOT AudioContext.destination. Reason: setSinkId() (output-
+// device routing) only works on an HTMLMediaElement. The two destinations are:
+//   - monitorDest -> you hear yourself on your speakers/headphones
+//   - cableDest   -> routed to "CABLE Input" so Discord/games hear you
+// Keeping two separate destinations is deliberate: each needs its own sinkId.
+// The effects chain (M2) will sit between `source` and this fan-out point, so
+// both outputs carry the same processed signal.
 
 export class AudioEngine {
   private ctx: AudioContext | null = null
   private stream: MediaStream | null = null
   private source: MediaStreamAudioSourceNode | null = null
   private monitorDest: MediaStreamAudioDestinationNode | null = null
+  private cableDest: MediaStreamAudioDestinationNode | null = null
   private analyser: AnalyserNode | null = null
   private levelBuffer: Float32Array<ArrayBuffer> | null = null
 
@@ -22,6 +25,11 @@ export class AudioEngine {
   /** Stream to attach to the monitor <audio> element's srcObject. */
   get monitorStream(): MediaStream | null {
     return this.monitorDest?.stream ?? null
+  }
+
+  /** Stream to attach to the cable <audio> element's srcObject. */
+  get cableStream(): MediaStream | null {
+    return this.cableDest?.stream ?? null
   }
 
   /** Latency the context reports, in milliseconds (base + output). */
@@ -53,9 +61,12 @@ export class AudioEngine {
 
     this.source = this.ctx.createMediaStreamSource(this.stream)
     this.monitorDest = this.ctx.createMediaStreamDestination()
+    this.cableDest = this.ctx.createMediaStreamDestination()
 
-    // M0 passthrough: nothing between source and monitor destination.
+    // Passthrough fan-out: the same signal goes to both destinations. The
+    // effects chain (M2) will be inserted before this split.
     this.source.connect(this.monitorDest)
+    this.source.connect(this.cableDest)
 
     // Metering tap — does not affect the monitored signal.
     this.analyser = this.ctx.createAnalyser()
@@ -79,12 +90,14 @@ export class AudioEngine {
     this.source?.disconnect()
     this.analyser?.disconnect()
     this.monitorDest?.disconnect()
+    this.cableDest?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
     void this.ctx?.close()
     this.ctx = null
     this.stream = null
     this.source = null
     this.monitorDest = null
+    this.cableDest = null
     this.analyser = null
     this.levelBuffer = null
   }

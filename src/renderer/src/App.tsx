@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
 
@@ -7,23 +7,66 @@ import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
 const realDevices = (list: DeviceInfo[]): DeviceInfo[] =>
   list.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications')
 
+// VB-CABLE exposes its capture endpoint as an output device labelled
+// "CABLE Input". Sending the processed signal there is what lets Discord/games
+// (set to use "CABLE Output" as their mic) hear the transformed voice.
+const findCableInput = (outputs: DeviceInfo[]): DeviceInfo | undefined =>
+  outputs.find((d) => d.label.includes('CABLE Input'))
+
 function App(): React.JSX.Element {
-  const { running, level, latencyMs, error, start, stop, setMonitorSink, monitorElRef } =
-    useAudioEngine()
+  const {
+    running,
+    level,
+    latencyMs,
+    error,
+    start,
+    stop,
+    setMonitorSink,
+    setCableSink,
+    setCableEnabled,
+    monitorElRef,
+    cableElRef
+  } = useAudioEngine()
   const devices = useAudioDevices()
 
   const [inputId, setInputId] = useState('')
   const [outputId, setOutputId] = useState('')
+  const [cableId, setCableId] = useState('')
+  // Explicit routing on/off. The device picker chooses *where*; this chooses
+  // *whether*. Defaults on when VB-CABLE is detected (the common case).
+  const [routeEnabled, setRouteEnabled] = useState(false)
+
+  // Auto-select VB-CABLE for the routing output once devices resolve, and turn
+  // routing on by default, so the common case needs no manual picking.
+  const cable = findCableInput(devices.outputs)
+  useEffect(() => {
+    if (cable && !cableId) {
+      setCableId(cable.deviceId)
+      setRouteEnabled(true)
+    }
+  }, [cable, cableId])
+
+  // Apply the routing state to the cable element: live when running, and synced
+  // into the engine's ref so the next start picks it up before play().
+  useEffect(() => {
+    setCableEnabled(routeEnabled)
+  }, [routeEnabled, setCableEnabled])
 
   // RMS speech sits low; scale so the meter reads naturally, clamp at 100%.
   const meterPct = Math.min(100, level * 220)
+
+  // Route both outputs to their chosen sinks. Called after every (re)start.
+  const applySinks = async (): Promise<void> => {
+    await setMonitorSink(outputId || 'default')
+    if (cableId) await setCableSink(cableId)
+  }
 
   const onToggle = async (): Promise<void> => {
     if (running) {
       stop()
     } else {
       await start(inputId || undefined)
-      await setMonitorSink(outputId || 'default')
+      await applySinks()
     }
   }
 
@@ -33,7 +76,7 @@ function App(): React.JSX.Element {
       // Web Audio can't swap a live source's device — restart the pipe.
       stop()
       await start(id || undefined)
-      await setMonitorSink(outputId || 'default')
+      await applySinks()
     }
   }
 
@@ -42,11 +85,26 @@ function App(): React.JSX.Element {
     await setMonitorSink(id || 'default') // live, no restart needed
   }
 
+  const onCableChange = async (id: string): Promise<void> => {
+    setCableId(id)
+    if (id) await setCableSink(id) // live, no restart needed
+  }
+
+  const [rechecking, setRechecking] = useState(false)
+  const onRecheck = async (): Promise<void> => {
+    setRechecking(true)
+    await devices.refresh()
+    setRechecking(false)
+  }
+
+  // Onboarding only makes sense once we've actually enumerated devices.
+  const showOnboarding = devices.ready && !cable
+
   return (
     <div className="app">
       <header className="header">
         <h1>Voice Changer</h1>
-        <p className="tagline">M0 — mic passthrough to monitor</p>
+        <p className="tagline">M1 — dual output: monitor + route to apps</p>
       </header>
 
       <section className="card">
@@ -84,6 +142,42 @@ function App(): React.JSX.Element {
           </select>
         </div>
 
+        {cable && (
+          <div className="field">
+            <div className="field-row">
+              <label htmlFor="route">Route to apps (Discord/games)</label>
+              <label className="switch">
+                <input
+                  id="route"
+                  type="checkbox"
+                  checked={routeEnabled}
+                  onChange={(e) => setRouteEnabled(e.target.checked)}
+                  disabled={!devices.ready}
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span className="switch-label">{routeEnabled ? 'On' : 'Off'}</span>
+              </label>
+            </div>
+            <select
+              id="cable"
+              value={cableId}
+              onChange={(e) => onCableChange(e.target.value)}
+              disabled={!devices.ready || !routeEnabled}
+            >
+              {realDevices(devices.outputs).map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              {routeEnabled
+                ? 'VB-CABLE detected. Set Discord’s input to “CABLE Output” to be heard.'
+                : 'Routing is off — your voice is monitored only, not sent to other apps.'}
+            </p>
+          </div>
+        )}
+
         <button className={`btn ${running ? 'btn-stop' : 'btn-start'}`} onClick={onToggle}>
           {running ? 'Stop monitoring' : 'Start monitoring'}
         </button>
@@ -107,8 +201,41 @@ function App(): React.JSX.Element {
         {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
       </section>
 
-      {/* Monitor output element; setSinkId routes it to the chosen device. */}
+      {showOnboarding && (
+        <section className="card onboarding">
+          <h2 className="onboarding-title">Route into Discord &amp; games</h2>
+          <p className="onboarding-body">
+            To send your voice into other apps, install the free{' '}
+            <strong>VB-CABLE</strong> virtual audio device. The app routes your
+            processed voice into it; set the other app’s microphone to{' '}
+            <strong>“CABLE Output”</strong> to be heard.
+          </p>
+          <ol className="onboarding-steps">
+            <li>Download &amp; install VB-CABLE, then reboot if prompted.</li>
+            <li>Come back and click <strong>Re-check</strong>.</li>
+            <li>Pick “CABLE Input” under “Send to”, and you’re routed.</li>
+          </ol>
+          <div className="onboarding-actions">
+            <a
+              className="btn btn-start"
+              href="https://vb-audio.com/Cable/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Get VB-CABLE
+            </a>
+            <button className="btn btn-ghost" onClick={onRecheck} disabled={rechecking}>
+              {rechecking ? 'Checking…' : 'Re-check'}
+            </button>
+          </div>
+          <p className="hint">Monitoring works without VB-CABLE — this is only for routing.</p>
+        </section>
+      )}
+
+      {/* Dual output: each <audio> is routed by setSinkId to its own device —
+          monitor (you hear yourself) and cable (Discord/games hear you). */}
       <audio ref={monitorElRef} hidden />
+      <audio ref={cableElRef} hidden />
     </div>
   )
 }

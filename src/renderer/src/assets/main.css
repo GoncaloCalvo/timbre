@@ -70,6 +70,72 @@ body {
   cursor: default;
 }
 
+/* Label + control on one line (used by the routing toggle). */
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.field-row label {
+  margin-bottom: 0;
+}
+
+/* Routing on/off switch: a styled checkbox. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.switch-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  background: #14161b;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  transition: background 0.15s ease;
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: var(--muted);
+  border-radius: 50%;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+  background: #fff;
+}
+.switch input:disabled + .switch-track {
+  opacity: 0.5;
+}
+.switch-label {
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .btn {
   margin-top: 4px;
   font-size: 15px;
@@ -89,6 +155,48 @@ body {
 }
 .btn-stop {
   background: var(--stop);
+}
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  filter: none;
+}
+/* Anchor styled as a button (the VB-CABLE install link). */
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+  text-align: center;
+}
+
+.onboarding {
+  margin-top: 16px;
+}
+.onboarding-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.onboarding-body {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.onboarding-steps {
+  margin: 0 0 18px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.onboarding-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
 .meter {

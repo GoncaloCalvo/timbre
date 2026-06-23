@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AudioEngine } from '../audio/AudioEngine'
+import type { VoicePreset } from '../audio/effects'
 
 /**
  * React binding for the AudioEngine: owns the engine instance and the monitor
@@ -96,6 +97,16 @@ export function useAudioEngine() {
     if (el) el.muted = !enabled
   }, [])
 
+  /** Switch the active voice; takes effect live when running. */
+  const setPreset = useCallback((preset: VoicePreset) => {
+    engineRef.current?.setPreset(preset)
+  }, [])
+
+  /** Live-tune one param of the effect at `index` in the active voice. */
+  const setParam = useCallback((index: number, key: string, value: number) => {
+    engineRef.current?.setParam(index, key, value)
+  }, [])
+
   const stop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
@@ -125,6 +136,8 @@ export function useAudioEngine() {
     setMonitorSink,
     setCableSink,
     setCableEnabled,
+    setPreset,
+    setParam,
     monitorElRef,
     cableElRef
   }

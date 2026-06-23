@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
+import {
+  PRESETS,
+  DEFAULT_PRESET,
+  EFFECT_REGISTRY,
+  withDefaults,
+  type VoicePreset
+} from './audio/effects'
 
 // Windows exposes pseudo-devices ('default'/'communications') alongside the
 // real ones; hide them and offer a single explicit "System default" instead.
@@ -13,6 +20,17 @@ const realDevices = (list: DeviceInfo[]): DeviceInfo[] =>
 const findCableInput = (outputs: DeviceInfo[]): DeviceInfo | undefined =>
   outputs.find((d) => d.label.includes('CABLE Input'))
 
+// A working copy of a preset with every param filled from its def's defaults, so
+// the sliders always have a concrete starting value. We edit this copy, never
+// the shared PRESETS objects.
+const hydrate = (preset: VoicePreset): VoicePreset => ({
+  ...preset,
+  nodes: preset.nodes.map((n) => {
+    const def = EFFECT_REGISTRY[n.type]
+    return { type: n.type, params: def ? withDefaults(def, n.params) : { ...n.params } }
+  })
+})
+
 function App(): React.JSX.Element {
   const {
     running,
@@ -24,10 +42,34 @@ function App(): React.JSX.Element {
     setMonitorSink,
     setCableSink,
     setCableEnabled,
+    setPreset,
+    setParam,
     monitorElRef,
     cableElRef
   } = useAudioEngine()
   const devices = useAudioDevices()
+
+  // Active voice as an editable working copy. Switching applies live when
+  // running, and is picked up on the next start when stopped (the engine holds
+  // the preset either way). Param edits flow to the engine live.
+  const [voice, setVoice] = useState<VoicePreset>(() => hydrate(DEFAULT_PRESET))
+
+  const onVoiceChange = (id: string): void => {
+    const preset = PRESETS.find((p) => p.id === id) ?? DEFAULT_PRESET
+    const next = hydrate(preset)
+    setVoice(next)
+    setPreset(next)
+  }
+
+  const onParamChange = (index: number, key: string, value: number): void => {
+    setParam(index, key, value)
+    setVoice((v) => ({
+      ...v,
+      nodes: v.nodes.map((n, i) =>
+        i === index ? { ...n, params: { ...n.params, [key]: value } } : n
+      )
+    }))
+  }
 
   const [inputId, setInputId] = useState('')
   const [outputId, setOutputId] = useState('')
@@ -104,10 +146,55 @@ function App(): React.JSX.Element {
     <div className="app">
       <header className="header">
         <h1>Voice Changer</h1>
-        <p className="tagline">M1 — dual output: monitor + route to apps</p>
+        <p className="tagline">M2 — effects: pick a voice, monitor + route to apps</p>
       </header>
 
       <section className="card">
+        <div className="field">
+          <label htmlFor="voice">Voice</label>
+          <select id="voice" value={voice.id} onChange={(e) => onVoiceChange(e.target.value)}>
+            {PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {voice.nodes.length > 0 && (
+          <div className="field">
+            <label>Tuning</label>
+            {voice.nodes.map((node, i) => {
+              const def = EFFECT_REGISTRY[node.type]
+              if (!def) return null
+              return (
+                <div key={i} className="effect-params">
+                  {voice.nodes.length > 1 && <p className="param-group">{def.label}</p>}
+                  {def.params.map((spec) => (
+                    <div key={spec.key} className="param">
+                      <div className="param-head">
+                        <span className="param-label">{spec.label}</span>
+                        <span className="param-val">
+                          {node.params[spec.key]}
+                          {spec.unit ? ` ${spec.unit}` : ''}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={spec.min}
+                        max={spec.max}
+                        step={spec.step}
+                        value={node.params[spec.key]}
+                        onChange={(e) => onParamChange(i, spec.key, parseFloat(e.target.value))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
         <div className="field">
           <label htmlFor="input">Microphone</label>
           <select

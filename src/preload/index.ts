@@ -1,9 +1,20 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-// App-specific bridge surface. Empty for now (M0 needs nothing from main);
-// routing/file APIs land here in later milestones.
-const api = {}
+// App-specific bridge surface. Soundboard global hotkeys (M4): the renderer
+// registers OS-wide accelerators per clip and listens for triggers fired in main.
+const api = {
+  registerHotkey: (id: string, accelerator: string): Promise<boolean> =>
+    ipcRenderer.invoke('hotkey:register', id, accelerator),
+  unregisterHotkey: (id: string): Promise<void> =>
+    ipcRenderer.invoke('hotkey:unregister', id),
+  // Subscribe to global-hotkey triggers; returns an unsubscribe function.
+  onHotkeyTrigger: (cb: (id: string) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, id: string): void => cb(id)
+    ipcRenderer.on('hotkey:trigger', listener)
+    return () => ipcRenderer.removeListener('hotkey:trigger', listener)
+  }
+}
 
 if (process.contextIsolated) {
   try {

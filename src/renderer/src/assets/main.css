@@ -49,9 +49,19 @@ body {
 }
 
 .app {
-  max-width: 580px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 36px 24px 48px;
+  padding: 32px 24px 48px;
+}
+
+/* Three faceplate "pedals" side by side on a wide screen; reflows to 2 then 1
+   column as the window narrows (minmax floor keeps each panel usable). Tops are
+   aligned rather than stretched, so a short panel doesn't grow empty space. */
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(312px, 1fr));
+  align-items: start;
+  gap: 16px;
 }
 
 /* --- Faceplate panel -------------------------------------------------------- */
@@ -70,14 +80,19 @@ body {
 
 /* --- Brand plate ------------------------------------------------------------ */
 
+/* Full-width nameplate above the dashboard — its own little enclosure bar. */
 .brandplate {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 24px 18px;
-  /* Engraved seam under the plate: a dark groove with a faint highlight below. */
-  border-bottom: 1px solid var(--edge);
-  box-shadow: 0 1px 0 var(--hairline);
+  padding: 18px 24px;
+  margin-bottom: 16px;
+  background: var(--faceplate);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 40px -24px #000;
 }
 
 .wordmark h1 {
@@ -130,10 +145,33 @@ body {
     inset 0 1px 1px rgba(255, 255, 255, 0.5);
 }
 
-/* --- Panel body ------------------------------------------------------------- */
+/* --- Panel cards ------------------------------------------------------------ */
+
+/* Engraved title strip at the top of each dashboard card — same seam treatment
+   as the brand plate had, so the three panels read as one instrument. */
+.panel-title {
+  margin: 0;
+  padding: 15px 22px 13px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--steel);
+  border-bottom: 1px solid var(--edge);
+  box-shadow: 0 1px 0 var(--hairline);
+}
 
 .panel {
   padding: 22px 24px 24px;
+}
+
+/* Soundboard import / stop-all sit top-right of the panel body. */
+.board-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 16px;
 }
 
 .field {
@@ -406,6 +444,220 @@ body {
 .param input[type='range']:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 3px;
+}
+
+/* --- Soundboard ------------------------------------------------------------- */
+
+/* Compact ghost buttons for the section header (Import / Stop all). */
+.btn-mini {
+  margin-top: 0;
+  padding: 7px 12px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.pad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+/* Wrapper carries the remove affordance so the pad itself stays a single button. */
+.pad-wrap {
+  position: relative;
+}
+/* Monitor-clips toggle row sits between the header and the pads. */
+.soundboard-monitor {
+  margin-bottom: 14px;
+}
+
+.pad {
+  position: relative;
+  width: 100%;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 12px;
+  font-family: var(--font-display);
+  color: var(--silk);
+  background: linear-gradient(180deg, #213731, #1a2c28);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.1s ease,
+    transform 0.05s ease;
+}
+.pad:hover:not(:disabled) {
+  border-color: var(--hairline);
+}
+/* Struck pad: amber flash, like a lit footswitch. */
+.pad:active:not(:disabled) {
+  transform: translateY(1px);
+  border-color: var(--amber);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 16px -4px rgba(244, 169, 60, 0.7);
+}
+.pad:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.pad:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Lit while any instance of the clip is sounding — steady amber (no pulse;
+   animation is held for the M6 polish pass). */
+.pad.playing {
+  color: var(--amber);
+  border-color: var(--amber);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 16px -5px rgba(244, 169, 60, 0.65);
+}
+/* Corner status jewel, mirroring the voice card / LIVE LED. Dark until playing. */
+.pad-led {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2c423b;
+  border: 1px solid var(--edge);
+}
+.pad.playing .pad-led {
+  background: var(--amber);
+  border-color: var(--amber-deep);
+  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.7);
+}
+.pad-name {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.25;
+  /* Keep long file names to two lines with an ellipsis. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+/* Hotkey footer under each pad: the bind control + bound combo. */
+.pad-key {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 6px;
+}
+.pad-key-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--steel);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.pad-key-btn:hover {
+  color: var(--silk);
+  border-color: var(--hairline);
+}
+.pad-key-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+/* A set binding reads as lit amber, like the other active states. */
+.pad-key-btn.bound {
+  color: var(--amber);
+  border-color: var(--amber-deep);
+}
+/* Capturing: amber prompt, with a small "Esc" chip hint. */
+.pad-key-btn.capturing {
+  color: var(--amber);
+  border-color: var(--amber);
+  box-shadow: 0 0 12px -4px rgba(244, 169, 60, 0.7);
+}
+.pad-key-esc {
+  padding: 1px 4px;
+  margin-left: 2px;
+  font-size: 9px;
+  color: var(--steel);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+}
+.pad-key-clear {
+  flex: 0 0 auto;
+  width: 24px;
+  padding: 0;
+  font-size: 10px;
+  color: var(--steel);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.pad-key-clear:hover {
+  color: var(--patch);
+  border-color: var(--patch);
+}
+.pad-key-clear:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+/* Remove (✕): a small recessed jewel at the corner, revealed on hover/focus. */
+.pad-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--silk);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.pad-wrap:hover .pad-remove,
+.pad-remove:focus-visible {
+  opacity: 1;
+}
+.pad-remove:hover {
+  color: var(--patch);
+  border-color: var(--patch);
+}
+.pad-remove:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
 }
 
 /* --- Footswitch (start/stop) ------------------------------------------------ */

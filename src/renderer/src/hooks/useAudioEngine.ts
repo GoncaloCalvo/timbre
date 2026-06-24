@@ -107,6 +107,23 @@ export function useAudioEngine() {
     engineRef.current?.setParam(index, key, value)
   }, [])
 
+  /** Play a decoded soundboard clip into both outputs; returns a stop() handle. */
+  const playClip = useCallback(
+    (buffer: AudioBuffer, opts?: { toMonitor?: boolean; onEnded?: () => void }) =>
+      engineRef.current?.playClip(buffer, opts) ?? (() => {}),
+    []
+  )
+
+  /** Stop every in-flight player of one clip's buffer. */
+  const stopClip = useCallback((buffer: AudioBuffer) => {
+    engineRef.current?.stopClip(buffer)
+  }, [])
+
+  /** Stop every in-flight soundboard clip. */
+  const stopAllClips = useCallback(() => {
+    engineRef.current?.stopAllClips()
+  }, [])
+
   const stop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
@@ -138,6 +155,9 @@ export function useAudioEngine() {
     setCableEnabled,
     setPreset,
     setParam,
+    playClip,
+    stopClip,
+    stopAllClips,
     monitorElRef,
     cableElRef
   }

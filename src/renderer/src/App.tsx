@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
+import { useSoundboard } from './hooks/useSoundboard'
 import {
   PRESETS,
   DEFAULT_PRESET,
@@ -98,6 +99,28 @@ const hydrate = (preset: VoicePreset): VoicePreset => ({
   })
 })
 
+// Turn a keydown into an Electron accelerator (e.g. "F" or "Ctrl+Alt+H"). A bare
+// key is allowed (no modifier required) — but note it's captured OS-wide while
+// the app runs, so a plain letter/digit will intercept that key in every app.
+// Function keys (F1-F12) are the safe choice. Returns null until a usable key
+// (letter / digit / F-key) is pressed, ignoring lone modifier presses.
+function toAccelerator(e: KeyboardEvent): string | null {
+  const mods: string[] = []
+  if (e.ctrlKey) mods.push('Ctrl')
+  if (e.altKey) mods.push('Alt')
+  if (e.shiftKey) mods.push('Shift')
+  if (e.metaKey) mods.push('Super')
+
+  const code = e.code
+  let key = ''
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3)
+  else if (/^Digit\d$/.test(code)) key = code.slice(5)
+  else if (/^F\d{1,2}$/.test(code)) key = code
+  else return null
+
+  return [...mods, key].join('+')
+}
+
 function App(): React.JSX.Element {
   const {
     running,
@@ -111,10 +134,94 @@ function App(): React.JSX.Element {
     setCableEnabled,
     setPreset,
     setParam,
+    playClip,
+    stopClip,
+    stopAllClips,
     monitorElRef,
     cableElRef
   } = useAudioEngine()
   const devices = useAudioDevices()
+  const soundboard = useSoundboard()
+
+  // Whether you hear your own clips. Off = clips go only to the cable (others
+  // hear them, you don't) — handy for stealth stings. On by default.
+  const [monitorClips, setMonitorClips] = useState(true)
+
+  // Live count of in-flight players per clip id (clips can overlap), so a pad
+  // lights while any instance of it is sounding. Reset whenever the pipe stops.
+  const [playing, setPlaying] = useState<Record<string, number>>({})
+  const bumpPlaying = (id: string, delta: number): void =>
+    setPlaying((m) => ({ ...m, [id]: Math.max(0, (m[id] ?? 0) + delta) }))
+
+  const onPlayPad = (clip: { id: string; buffer: AudioBuffer }): void => {
+    // Pads can be fired by a global hotkey even when the pipe is stopped; do
+    // nothing then (playClip would no-op and never fire onEnded -> stuck LED).
+    if (!running) return
+    bumpPlaying(clip.id, 1)
+    playClip(clip.buffer, { toMonitor: monitorClips, onEnded: () => bumpPlaying(clip.id, -1) })
+  }
+
+  // --- Global hotkeys (M4) ---------------------------------------------------
+  // clip id -> registered accelerator; which pad is capturing a keypress; last
+  // bind error. All in-memory for the session, like the clips themselves.
+  const [bindings, setBindings] = useState<Record<string, string>>({})
+  const [capturingId, setCapturingId] = useState<string | null>(null)
+  const [hotkeyError, setHotkeyError] = useState<string | null>(null)
+
+  const onSetKey = (id: string): void => {
+    setHotkeyError(null)
+    setCapturingId((cur) => (cur === id ? null : id)) // click again to cancel
+  }
+
+  const onClearKey = async (id: string): Promise<void> => {
+    await window.api.unregisterHotkey(id)
+    setBindings(({ [id]: _gone, ...rest }) => rest)
+  }
+
+  // Removing a clip must silence any in-flight player AND release its hotkey.
+  const onRemoveClip = (id: string, buffer: AudioBuffer): void => {
+    stopClip(buffer)
+    void window.api.unregisterHotkey(id)
+    setBindings(({ [id]: _gone, ...rest }) => rest)
+    if (capturingId === id) setCapturingId(null)
+    soundboard.removeClip(id)
+  }
+
+  // While a pad is capturing, the next valid combo registers it globally. Esc
+  // cancels. Capture runs at the window level so focus on the pad isn't required.
+  useEffect(() => {
+    if (!capturingId) return
+    const onKey = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      if (e.key === 'Escape') {
+        setCapturingId(null)
+        return
+      }
+      const accel = toAccelerator(e)
+      if (!accel) return // wait for a modifier + key
+      const id = capturingId
+      void window.api.registerHotkey(id, accel).then((ok) => {
+        if (ok) {
+          setBindings((b) => ({ ...b, [id]: accel }))
+          setHotkeyError(null)
+        } else {
+          setHotkeyError(`"${accel}" is already in use — try another combo.`)
+        }
+        setCapturingId(null)
+      })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [capturingId])
+
+  // Subscribe once to global-hotkey triggers; route through a ref so the handler
+  // always sees the latest clips / running / monitor state without re-subscribing.
+  const triggerRef = useRef<(id: string) => void>(() => {})
+  triggerRef.current = (id: string): void => {
+    const clip = soundboard.clips.find((c) => c.id === id)
+    if (clip) onPlayPad(clip)
+  }
+  useEffect(() => window.api.onHotkeyTrigger((id) => triggerRef.current(id)), [])
 
   // Active voice as an editable working copy. Switching applies live when
   // running, and is picked up on the next start when stopped (the engine holds
@@ -161,6 +268,11 @@ function App(): React.JSX.Element {
     setCableEnabled(routeEnabled)
   }, [routeEnabled, setCableEnabled])
 
+  // Stopping the pipe disposes every clip player; clear the pad-lit state too.
+  useEffect(() => {
+    if (!running) setPlaying({})
+  }, [running])
+
   // RMS speech sits low; scale so the meter reads naturally, clamp at 100%.
   const meterPct = Math.min(100, level * 220)
 
@@ -199,6 +311,15 @@ function App(): React.JSX.Element {
     if (id) await setCableSink(id) // live, no restart needed
   }
 
+  // Soundboard: hidden file input drives import; pads play through the engine
+  // into both outputs (so others hear clips), enabled only while monitoring.
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const onImportClick = (): void => fileInputRef.current?.click()
+  const onFilesChosen = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    if (e.target.files?.length) await soundboard.importFiles(e.target.files)
+    e.target.value = '' // let the same file be re-imported later
+  }
+
   const [rechecking, setRechecking] = useState(false)
   const onRecheck = async (): Promise<void> => {
     setRechecking(true)
@@ -211,172 +332,313 @@ function App(): React.JSX.Element {
 
   return (
     <div className="app">
-      <section className="card">
-        <header className="brandplate">
-          <div className="wordmark">
-            <h1>Timbre</h1>
-            <p className="tagline">Vocal effects unit</p>
-          </div>
-          <div className={`live ${running ? 'live-on' : ''}`}>
-            <span className="led" aria-hidden="true" />
-            <span className="live-label">{running ? 'Live' : 'Idle'}</span>
-          </div>
-        </header>
+      <header className="brandplate">
+        <div className="wordmark">
+          <h1>Timbre</h1>
+          <p className="tagline">Vocal effects unit</p>
+        </div>
+        <div className={`live ${running ? 'live-on' : ''}`}>
+          <span className="led" aria-hidden="true" />
+          <span className="live-label">{running ? 'Live' : 'Idle'}</span>
+        </div>
+      </header>
 
-        <div className="panel">
-        <div className="field">
-          <span className="section-label" id="voice-label">
+      <div className="dashboard">
+        {/* --- Voice ----------------------------------------------------------- */}
+        <section className="card panel-card">
+          <h2 className="panel-title" id="voice-label">
             Voice
-          </span>
-          <div className="voice-grid" role="group" aria-labelledby="voice-label">
-            {PRESETS.map((p) => {
-              const active = p.id === voice.id
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`voice-card ${active ? 'active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => onVoiceChange(p.id)}
-                >
-                  <span className="voice-led" aria-hidden="true" />
-                  <span className="voice-icon" aria-hidden="true">
-                    {VOICE_ICONS[p.id] ?? DEFAULT_ICON}
-                  </span>
-                  <span className="voice-name">{p.name}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {voice.nodes.length > 0 && (
-          <div className="field">
-            <label>Tuning</label>
-            {voice.nodes.map((node, i) => {
-              const def = EFFECT_REGISTRY[node.type]
-              if (!def) return null
-              return (
-                <div key={i} className="effect-params">
-                  {voice.nodes.length > 1 && <p className="param-group">{def.label}</p>}
-                  {def.params.map((spec) => (
-                    <div key={spec.key} className="param">
-                      <div className="param-head">
-                        <span className="param-label">{spec.label}</span>
-                        <span className="param-val">
-                          {node.params[spec.key]}
-                          {spec.unit ? ` ${spec.unit}` : ''}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={spec.min}
-                        max={spec.max}
-                        step={spec.step}
-                        value={node.params[spec.key]}
-                        onChange={(e) => onParamChange(i, spec.key, parseFloat(e.target.value))}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        <div className="field">
-          <label htmlFor="input">Microphone</label>
-          <select
-            id="input"
-            value={inputId}
-            onChange={(e) => onInputChange(e.target.value)}
-            disabled={!devices.ready}
-          >
-            <option value="">System default</option>
-            {realDevices(devices.inputs).map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="field">
-          <label htmlFor="output">Monitor output</label>
-          <select
-            id="output"
-            value={outputId}
-            onChange={(e) => onOutputChange(e.target.value)}
-            disabled={!devices.ready}
-          >
-            <option value="">System default</option>
-            {realDevices(devices.outputs).map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {cable && (
-          <div className="field">
-            <div className="field-row">
-              <label htmlFor="route">Route to apps (Discord/games)</label>
-              <label className="switch">
-                <input
-                  id="route"
-                  type="checkbox"
-                  checked={routeEnabled}
-                  onChange={(e) => setRouteEnabled(e.target.checked)}
-                  disabled={!devices.ready}
-                />
-                <span className="switch-track" aria-hidden="true" />
-                <span className="switch-label">{routeEnabled ? 'On' : 'Off'}</span>
-              </label>
+          </h2>
+          <div className="panel">
+            <div className="field">
+              <div className="voice-grid" role="group" aria-labelledby="voice-label">
+                {PRESETS.map((p) => {
+                  const active = p.id === voice.id
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`voice-card ${active ? 'active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => onVoiceChange(p.id)}
+                    >
+                      <span className="voice-led" aria-hidden="true" />
+                      <span className="voice-icon" aria-hidden="true">
+                        {VOICE_ICONS[p.id] ?? DEFAULT_ICON}
+                      </span>
+                      <span className="voice-name">{p.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-            <select
-              id="cable"
-              value={cableId}
-              onChange={(e) => onCableChange(e.target.value)}
-              disabled={!devices.ready || !routeEnabled}
-            >
-              {realDevices(devices.outputs).map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-            <p className="hint">
-              {routeEnabled
-                ? 'VB-CABLE detected. Set Discord’s input to “CABLE Output” to be heard.'
-                : 'Routing is off — your voice is monitored only, not sent to other apps.'}
-            </p>
+
+            {voice.nodes.length > 0 && (
+              <div className="field">
+                <label>Tuning</label>
+                {voice.nodes.map((node, i) => {
+                  const def = EFFECT_REGISTRY[node.type]
+                  if (!def) return null
+                  return (
+                    <div key={i} className="effect-params">
+                      {voice.nodes.length > 1 && <p className="param-group">{def.label}</p>}
+                      {def.params.map((spec) => (
+                        <div key={spec.key} className="param">
+                          <div className="param-head">
+                            <span className="param-label">{spec.label}</span>
+                            <span className="param-val">
+                              {node.params[spec.key]}
+                              {spec.unit ? ` ${spec.unit}` : ''}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={spec.min}
+                            max={spec.max}
+                            step={spec.step}
+                            value={node.params[spec.key]}
+                            onChange={(e) =>
+                              onParamChange(i, spec.key, parseFloat(e.target.value))
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </section>
 
-        <button className={`btn ${running ? 'btn-stop' : 'btn-start'}`} onClick={onToggle}>
-          {running ? 'Stop monitoring' : 'Start monitoring'}
-        </button>
+        {/* --- Soundboard ------------------------------------------------------ */}
+        <section className="card panel-card">
+          <h2 className="panel-title" id="soundboard-label">
+            Soundboard
+          </h2>
+          <div className="panel">
+            <div className="board-actions">
+              {soundboard.clips.length > 0 && running && (
+                <button type="button" className="btn btn-ghost btn-mini" onClick={stopAllClips}>
+                  Stop all
+                </button>
+              )}
+              <button type="button" className="btn btn-ghost btn-mini" onClick={onImportClick}>
+                Import sounds
+              </button>
+            </div>
 
-        <div
-          className="meter"
-          role="meter"
-          aria-label="input level"
-          aria-valuenow={Math.round(meterPct)}
-        >
-          <div className="meter-fill" style={{ width: `${meterPct}%` }} />
-        </div>
+          {soundboard.clips.length === 0 ? (
+            <p className="hint">
+              Import local audio files to fill the pads. Tap a pad to play it into your
+              monitor and (when routing is on) into other apps.
+            </p>
+          ) : (
+            <>
+              <div className="field-row soundboard-monitor">
+                <label htmlFor="monitor-clips">Hear clips yourself</label>
+                <label className="switch">
+                  <input
+                    id="monitor-clips"
+                    type="checkbox"
+                    checked={monitorClips}
+                    onChange={(e) => setMonitorClips(e.target.checked)}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                  <span className="switch-label">{monitorClips ? 'On' : 'Off'}</span>
+                </label>
+              </div>
+              <div className="pad-grid" role="group" aria-labelledby="soundboard-label">
+                {soundboard.clips.map((clip) => {
+                  const isPlaying = (playing[clip.id] ?? 0) > 0
+                  const accel = bindings[clip.id]
+                  const capturing = capturingId === clip.id
+                  return (
+                    <div key={clip.id} className="pad-wrap">
+                      <button
+                        type="button"
+                        className={`pad ${isPlaying ? 'playing' : ''}`}
+                        disabled={!running}
+                        title={running ? clip.name : 'Start monitoring to play clips'}
+                        onClick={() => onPlayPad(clip)}
+                      >
+                        <span className="pad-led" aria-hidden="true" />
+                        <span className="pad-name">{clip.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pad-remove"
+                        aria-label={`Remove ${clip.name}`}
+                        onClick={() => onRemoveClip(clip.id, clip.buffer)}
+                      >
+                        ✕
+                      </button>
+                      <div className="pad-key">
+                        {capturing ? (
+                          <button
+                            type="button"
+                            className="pad-key-btn capturing"
+                            onClick={() => onSetKey(clip.id)}
+                          >
+                            Press keys… <span className="pad-key-esc">Esc</span>
+                          </button>
+                        ) : accel ? (
+                          <>
+                            <button
+                              type="button"
+                              className="pad-key-btn bound"
+                              title="Click to rebind"
+                              onClick={() => onSetKey(clip.id)}
+                            >
+                              {accel}
+                            </button>
+                            <button
+                              type="button"
+                              className="pad-key-clear"
+                              aria-label={`Clear hotkey for ${clip.name}`}
+                              onClick={() => onClearKey(clip.id)}
+                            >
+                              ✕
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="pad-key-btn"
+                            onClick={() => onSetKey(clip.id)}
+                          >
+                            Set key…
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          )}
 
-        <p className="hint">
-          {running
-            ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
-            : 'Pick devices, click start, and allow the microphone.'}
-        </p>
+            {soundboard.error && <p className="error">⚠ {soundboard.error}</p>}
+            {hotkeyError && <p className="error">⚠ {hotkeyError}</p>}
+            {soundboard.clips.length > 0 && (
+              <p className="hint">
+                {running
+                  ? 'Hotkeys are global — pads fire even when another app is focused. A bare key (e.g. F8) is captured everywhere while Timbre runs; F-keys are safest, or add Ctrl/Alt to avoid clashing with typing.'
+                  : 'Start monitoring to play these clips.'}
+              </p>
+            )}
+          </div>
+        </section>
 
-        {running && <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>}
-        {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
-        </div>
-      </section>
+        {/* --- Setup ----------------------------------------------------------- */}
+        <section className="card panel-card">
+          <h2 className="panel-title">Setup</h2>
+          <div className="panel">
+            <div className="field">
+              <label htmlFor="input">Microphone</label>
+              <select
+                id="input"
+                value={inputId}
+                onChange={(e) => onInputChange(e.target.value)}
+                disabled={!devices.ready}
+              >
+                <option value="">System default</option>
+                {realDevices(devices.inputs).map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="output">Monitor output</label>
+              <select
+                id="output"
+                value={outputId}
+                onChange={(e) => onOutputChange(e.target.value)}
+                disabled={!devices.ready}
+              >
+                <option value="">System default</option>
+                {realDevices(devices.outputs).map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {cable && (
+              <div className="field">
+                <div className="field-row">
+                  <label htmlFor="route">Route to apps (Discord/games)</label>
+                  <label className="switch">
+                    <input
+                      id="route"
+                      type="checkbox"
+                      checked={routeEnabled}
+                      onChange={(e) => setRouteEnabled(e.target.checked)}
+                      disabled={!devices.ready}
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                    <span className="switch-label">{routeEnabled ? 'On' : 'Off'}</span>
+                  </label>
+                </div>
+                <select
+                  id="cable"
+                  value={cableId}
+                  onChange={(e) => onCableChange(e.target.value)}
+                  disabled={!devices.ready || !routeEnabled}
+                >
+                  {realDevices(devices.outputs).map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="hint">
+                  {routeEnabled
+                    ? 'VB-CABLE detected. Set Discord’s input to “CABLE Output” to be heard.'
+                    : 'Routing is off — your voice is monitored only, not sent to other apps.'}
+                </p>
+              </div>
+            )}
+
+            <button className={`btn ${running ? 'btn-stop' : 'btn-start'}`} onClick={onToggle}>
+              {running ? 'Stop monitoring' : 'Start monitoring'}
+            </button>
+
+            <div
+              className="meter"
+              role="meter"
+              aria-label="input level"
+              aria-valuenow={Math.round(meterPct)}
+            >
+              <div className="meter-fill" style={{ width: `${meterPct}%` }} />
+            </div>
+
+            <p className="hint">
+              {running
+                ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
+                : 'Pick devices, click start, and allow the microphone.'}
+            </p>
+
+            {running && (
+              <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>
+            )}
+            {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
+          </div>
+        </section>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*"
+        multiple
+        hidden
+        onChange={onFilesChosen}
+      />
 
       {showOnboarding && (
         <section className="card onboarding">

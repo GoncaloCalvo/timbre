@@ -132,6 +132,74 @@ export class AudioEngine {
     if (this.running) this.buildChain()
   }
 
+  // --- Soundboard (M4) ------------------------------------------------------
+  //
+  // A soundboard player mixes a decoded clip into the SAME two destinations as
+  // the mic chain's post-effects fan-out: monitorDest (you hear it) and cableDest
+  // (Discord hears it). Routing to cable inherits the cable element's mute, so a
+  // clip is sent to apps only when routing is on — no special-casing. The clip
+  // bypasses the voice effects chain (it's already produced audio, not a voice).
+  private clipPlayers = new Set<AudioBufferSourceNode>()
+
+  /** Play a decoded clip into both outputs. Pass toMonitor:false to send it only
+   *  to the cable (others hear it, you don't). `onEnded` fires when this player
+   *  finishes or is stopped (for UI playing-state). Returns a stop() handle. */
+  playClip(
+    buffer: AudioBuffer,
+    opts?: { toMonitor?: boolean; onEnded?: () => void }
+  ): () => void {
+    const { ctx, monitorDest, cableDest } = this
+    if (!ctx || !monitorDest || !cableDest) return () => {}
+
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    const gain = ctx.createGain()
+    src.connect(gain)
+    gain.connect(cableDest)
+    if (opts?.toMonitor !== false) gain.connect(monitorDest)
+
+    this.clipPlayers.add(src)
+    src.onended = (): void => {
+      src.disconnect()
+      gain.disconnect()
+      this.clipPlayers.delete(src)
+      opts?.onEnded?.()
+    }
+    src.start()
+
+    return (): void => {
+      try {
+        src.stop()
+      } catch {
+        // already stopped/ended — onended handles cleanup
+      }
+    }
+  }
+
+  /** Stop every in-flight player of one clip (its buffer is its identity) —
+   *  used when a clip is removed mid-playback so it doesn't keep sounding. */
+  stopClip(buffer: AudioBuffer): void {
+    for (const src of this.clipPlayers) {
+      if (src.buffer !== buffer) continue
+      try {
+        src.stop()
+      } catch {
+        // already ended
+      }
+    }
+  }
+
+  /** Stop every in-flight clip (e.g. a panic/stop-all control). */
+  stopAllClips(): void {
+    for (const src of this.clipPlayers) {
+      try {
+        src.stop()
+      } catch {
+        // already ended
+      }
+    }
+  }
+
   /** Live-tune one param of the effect at `index` in the current chain. Also
    *  records it in the stored preset so a later rebuild keeps the value. */
   setParam(index: number, key: string, value: number): void {
@@ -152,6 +220,8 @@ export class AudioEngine {
   }
 
   stop(): void {
+    this.stopAllClips()
+    this.clipPlayers.clear()
     this.source?.disconnect()
     this.analyser?.disconnect()
     for (const fx of this.chain) fx.dispose()

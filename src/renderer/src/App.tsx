@@ -3,6 +3,7 @@ import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
 import { useSoundboard } from './hooks/useSoundboard'
 import { useRecorder } from './hooks/useRecorder'
+import { Visualizer } from './components/Visualizer'
 import {
   PRESETS,
   DEFAULT_PRESET,
@@ -69,6 +70,18 @@ const VOICE_ICONS: Record<string, React.JSX.Element> = {
       <path d="M8 10l4 4 4-4" />
       <path d="M5 18a9 7 0 0 1 14 0" />
     </Glyph>
+  ),
+  telephone: (
+    <Glyph>
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </Glyph>
+  ),
+  demon: (
+    <Glyph>
+      <path d="M8 4v5M12 4v5M16 4v5" />
+      <path d="M7 9h10" />
+      <path d="M12 9v11" />
+    </Glyph>
   )
 }
 
@@ -77,6 +90,18 @@ const DEFAULT_ICON = (
     <path d="M3 12h3l2-5 3 10 2-7 2 4h6" />
   </Glyph>
 )
+
+// Colorway switcher (M6). The accent recolors the single light source (LED,
+// faders, active cards, spectrum) by swapping CSS accent triplets via a
+// data-accent attribute on <html>; swatch colours live in main.css.
+type AccentId = 'amber' | 'cyan' | 'crimson' | 'green'
+const ACCENTS: { id: AccentId; label: string }[] = [
+  { id: 'amber', label: 'Amber' },
+  { id: 'cyan', label: 'Cyan' },
+  { id: 'crimson', label: 'Crimson' },
+  { id: 'green', label: 'Green' }
+]
+const ACCENT_KEY = 'timbre-accent'
 
 // Windows exposes pseudo-devices ('default'/'communications') alongside the
 // real ones; hide them and offer a single explicit "System default" instead.
@@ -148,18 +173,50 @@ function App(): React.JSX.Element {
     setMonitorSink,
     setCableSink,
     setCableEnabled,
+    setMonitorEnabled,
     setPreset,
     setParam,
     playClip,
     stopClip,
     stopAllClips,
     getRecordStream,
+    getFrequencyData,
     monitorElRef,
     cableElRef
   } = useAudioEngine()
   const devices = useAudioDevices()
   const soundboard = useSoundboard()
   const recorder = useRecorder(getRecordStream)
+
+  // Accent colorway, persisted locally (a UI pref, no network). The initializer
+  // sets the <html> attribute during render — before any effect — so the canvas
+  // visualizer reads the saved accent's tokens on its first mount, not a flash
+  // of the default. Changes go through setAccent, which updates the DOM first.
+  const [accent, setAccentState] = useState<AccentId>(() => {
+    const saved = localStorage.getItem(ACCENT_KEY) as AccentId | null
+    const initial = saved && ACCENTS.some((a) => a.id === saved) ? saved : 'amber'
+    document.documentElement.dataset.accent = initial
+    return initial
+  })
+  const setAccent = (id: AccentId): void => {
+    document.documentElement.dataset.accent = id
+    localStorage.setItem(ACCENT_KEY, id)
+    setAccentState(id)
+  }
+  // Radiogroup keyboard nav: arrows move and select the accent (roving tabindex
+  // handles which swatch is tab-reachable), wrapping around the four colours.
+  const onAccentKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!dir) return
+    e.preventDefault()
+    const idx = ACCENTS.findIndex((a) => a.id === accent)
+    const nextIdx = (idx + dir + ACCENTS.length) % ACCENTS.length
+    setAccent(ACCENTS[nextIdx].id)
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('.swatch')[nextIdx]?.focus()
+  }
+
+  // Cheat-sheet popover visibility (M6).
+  const [showShortcuts, setShowShortcuts] = useState(false)
 
   const onRecordToggle = (): void => {
     if (recorder.status === 'recording') recorder.stop()
@@ -219,8 +276,14 @@ function App(): React.JSX.Element {
     soundboard.removeClip(id)
   }
 
-  // While a pad is capturing, the next valid combo registers it globally. Esc
-  // cancels. Capture runs at the window level so focus on the pad isn't required.
+  // While a pad is capturing, the next valid combo binds it globally. Esc cancels.
+  // Capture runs at the window level so focus on the pad isn't required.
+  //
+  // This handles only FRESH (not-yet-registered) keys. Once a combo is registered
+  // as a global shortcut, Windows swallows its keydown before it reaches the
+  // window — so pressing an already-bound key never fires this listener. That
+  // case (stealing a combo from another pad) is handled on the trigger path
+  // below, where main reports the press instead.
   useEffect(() => {
     if (!capturingId) return
     const onKey = (e: KeyboardEvent): void => {
@@ -230,7 +293,7 @@ function App(): React.JSX.Element {
         return
       }
       const accel = toAccelerator(e)
-      if (!accel) return // wait for a modifier + key
+      if (!accel) return // wait for a usable key
       const id = capturingId
       void window.api.registerHotkey(id, accel).then((ok) => {
         if (ok) {
@@ -250,6 +313,39 @@ function App(): React.JSX.Element {
   // always sees the latest clips / running / monitor state without re-subscribing.
   const triggerRef = useRef<(id: string) => void>(() => {})
   triggerRef.current = (id: string): void => {
+    // While binding a pad, a fired pad means its already-registered combo was the
+    // key pressed (Windows swallows the keydown for registered globals, so we
+    // can't see it directly — main reports the press as this trigger). Steal that
+    // combo for the capturing pad instead of playing the fired clip.
+    if (capturingId) {
+      const target = capturingId
+      if (id === target) {
+        // Pressed this pad's own current key — nothing to change; just finish.
+        setCapturingId(null)
+        setHotkeyError(null)
+        return
+      }
+      const accel = bindings[id]
+      if (!accel) return
+      void (async () => {
+        await window.api.unregisterHotkey(id) // free it from the old owner
+        const ok = await window.api.registerHotkey(target, accel)
+        if (ok) {
+          setBindings((b) => {
+            const next = { ...b }
+            delete next[id] // old pad reverts to "Set key…"
+            next[target] = accel
+            return next
+          })
+          setHotkeyError(null)
+        } else {
+          await window.api.registerHotkey(id, accel) // restore on failure
+          setHotkeyError(`"${accel}" couldn't be bound — try another combo.`)
+        }
+        setCapturingId(null)
+      })()
+      return
+    }
     const clip = soundboard.clips.find((c) => c.id === id)
     if (clip) onPlayPad(clip)
   }
@@ -284,6 +380,11 @@ function App(): React.JSX.Element {
   // *whether*. Defaults on when VB-CABLE is detected (the common case).
   const [routeEnabled, setRouteEnabled] = useState(false)
 
+  // Whether you hear your own processed voice. Default off — self-monitoring is
+  // mostly for testing (constant self-echo while talking is unpleasant); routing
+  // and recording are unaffected either way.
+  const [hearSelf, setHearSelf] = useState(false)
+
   // Auto-select VB-CABLE for the routing output once devices resolve, and turn
   // routing on by default, so the common case needs no manual picking.
   const cable = findCableInput(devices.outputs)
@@ -299,6 +400,12 @@ function App(): React.JSX.Element {
   useEffect(() => {
     setCableEnabled(routeEnabled)
   }, [routeEnabled, setCableEnabled])
+
+  // Apply the self-monitoring state: live when running, synced into the engine's
+  // ref so the next start picks it up before play().
+  useEffect(() => {
+    setMonitorEnabled(hearSelf)
+  }, [hearSelf, setMonitorEnabled])
 
   // Stopping the pipe disposes every clip player; clear the pad-lit state too.
   useEffect(() => {
@@ -367,6 +474,53 @@ function App(): React.JSX.Element {
     setRechecking(false)
   }
 
+  // App-level keyboard shortcuts (M6) — active only while the Timbre window is
+  // focused (the soundboard pads have their own OS-global hotkeys). A stable
+  // window listener calls through a ref to the latest handler, so it never
+  // re-subscribes or closes over stale state. The command chord is Ctrl+Alt+<key>,
+  // chosen to dodge the reserved reload/devtools/menu accelerators.
+  const shortcutHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  shortcutHandlerRef.current = (e: KeyboardEvent): void => {
+    // Never hijack keys while a pad is capturing a hotkey.
+    if (capturingId) return
+
+    if (e.key === '?') {
+      e.preventDefault()
+      setShowShortcuts((v) => !v)
+      return
+    }
+    if (e.key === 'Escape' && showShortcuts) {
+      setShowShortcuts(false)
+      return
+    }
+
+    if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey) return
+    switch (e.code) {
+      case 'KeyM':
+        e.preventDefault()
+        void onToggle()
+        break
+      case 'KeyR':
+        // Recording requires a running pipe; ignore otherwise.
+        if (running) {
+          e.preventDefault()
+          onRecordToggle()
+        }
+        break
+      case 'KeyS':
+        if (running) {
+          e.preventDefault()
+          stopAllClips()
+        }
+        break
+    }
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => shortcutHandlerRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Onboarding only makes sense once we've actually enumerated devices.
   const showOnboarding = devices.ready && !cable
 
@@ -377,11 +531,98 @@ function App(): React.JSX.Element {
           <h1>Timbre</h1>
           <p className="tagline">Vocal effects unit</p>
         </div>
-        <div className={`live ${running ? 'live-on' : ''}`}>
-          <span className="led" aria-hidden="true" />
-          <span className="live-label">{running ? 'Live' : 'Idle'}</span>
+        <div className="brand-controls">
+          <div
+            className="accent-picker"
+            role="radiogroup"
+            aria-label="Accent colour"
+            onKeyDown={onAccentKey}
+          >
+            {ACCENTS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                role="radio"
+                aria-checked={accent === a.id}
+                aria-label={a.label}
+                title={`${a.label} accent`}
+                tabIndex={accent === a.id ? 0 : -1}
+                className={`swatch swatch--${a.id}`}
+                onClick={() => setAccent(a.id)}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="help-btn"
+            aria-label="Keyboard shortcuts"
+            aria-haspopup="dialog"
+            aria-expanded={showShortcuts}
+            aria-controls="shortcuts-pop"
+            title="Keyboard shortcuts (?)"
+            onClick={() => setShowShortcuts((v) => !v)}
+          >
+            ?
+          </button>
+          <div className={`live ${running ? 'live-on' : ''}`}>
+            <span className="led" aria-hidden="true" />
+            <span className="live-label" role="status">
+              {running ? 'Live' : 'Idle'}
+            </span>
+          </div>
+
+          {showShortcuts && (
+            <>
+              <button
+                type="button"
+                className="shortcuts-backdrop"
+                aria-label="Close keyboard shortcuts"
+                onClick={() => setShowShortcuts(false)}
+              />
+              <div
+                id="shortcuts-pop"
+                className="shortcuts-pop"
+                role="dialog"
+                aria-label="Keyboard shortcuts"
+              >
+                <p className="shortcuts-title">Keyboard shortcuts</p>
+                <dl className="shortcuts-list">
+                  <div>
+                    <dt>
+                      <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>
+                    </dt>
+                    <dd>Start / stop monitoring</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>
+                    </dt>
+                    <dd>Record / stop (while monitoring)</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>
+                    </dt>
+                    <dd>Stop all clips</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <kbd>?</kbd>
+                    </dt>
+                    <dd>Toggle this list</dd>
+                  </div>
+                </dl>
+                <p className="shortcuts-note">
+                  Soundboard pads have their own global hotkeys — set each under its pad;
+                  they fire even when another app is focused.
+                </p>
+              </div>
+            </>
+          )}
         </div>
       </header>
+
+      <Visualizer getFrequencyData={getFrequencyData} running={running} accent={accent} />
 
       <div className="dashboard">
         {/* --- Voice ----------------------------------------------------------- */}
@@ -422,27 +663,34 @@ function App(): React.JSX.Element {
                   return (
                     <div key={i} className="effect-params">
                       {voice.nodes.length > 1 && <p className="param-group">{def.label}</p>}
-                      {def.params.map((spec) => (
-                        <div key={spec.key} className="param">
-                          <div className="param-head">
-                            <span className="param-label">{spec.label}</span>
-                            <span className="param-val">
-                              {node.params[spec.key]}
-                              {spec.unit ? ` ${spec.unit}` : ''}
-                            </span>
+                      {def.params.map((spec) => {
+                        const val = node.params[spec.key]
+                        // Filled portion of the track (0–100%), driving the amber
+                        // fill behind the thumb via a CSS custom property.
+                        const fill = ((val - spec.min) / (spec.max - spec.min)) * 100
+                        return (
+                          <div key={spec.key} className="param">
+                            <div className="param-head">
+                              <span className="param-label">{spec.label}</span>
+                              <span className="param-val">
+                                {val}
+                                {spec.unit ? ` ${spec.unit}` : ''}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={spec.min}
+                              max={spec.max}
+                              step={spec.step}
+                              value={val}
+                              style={{ '--fill': `${fill}%` } as React.CSSProperties}
+                              onChange={(e) =>
+                                onParamChange(i, spec.key, parseFloat(e.target.value))
+                              }
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min={spec.min}
-                            max={spec.max}
-                            step={spec.step}
-                            value={node.params[spec.key]}
-                            onChange={(e) =>
-                              onParamChange(i, spec.key, parseFloat(e.target.value))
-                            }
-                          />
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )
                 })}
@@ -469,10 +717,30 @@ function App(): React.JSX.Element {
             </div>
 
           {soundboard.clips.length === 0 ? (
-            <p className="hint">
-              Import local audio files to fill the pads. Tap a pad to play it into your
-              monitor and (when routing is on) into other apps.
-            </p>
+            <div className="empty">
+              <span className="empty-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="34"
+                  height="34"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+              </span>
+              <p className="empty-title">No sounds yet</p>
+              <p className="empty-text">
+                Use <strong>Import sounds</strong> to load local audio onto the pads. Tap a
+                pad to play it into your monitor and, when routing is on, into other apps.
+              </p>
+            </div>
           ) : (
             <>
               <div className="field-row soundboard-monitor">
@@ -558,8 +826,8 @@ function App(): React.JSX.Element {
             </>
           )}
 
-            {soundboard.error && <p className="error">⚠ {soundboard.error}</p>}
-            {hotkeyError && <p className="error">⚠ {hotkeyError}</p>}
+            {soundboard.error && <p className="error" role="alert">⚠ {soundboard.error}</p>}
+            {hotkeyError && <p className="error" role="alert">⚠ {hotkeyError}</p>}
             {soundboard.clips.length > 0 && (
               <p className="hint">
                 {running
@@ -592,7 +860,20 @@ function App(): React.JSX.Element {
             </div>
 
             <div className="field">
-              <label htmlFor="output">Monitor output</label>
+              <div className="field-row">
+                <label htmlFor="output">Monitor output</label>
+                <label className="switch">
+                  <input
+                    id="hear-self"
+                    type="checkbox"
+                    aria-label="Hear yourself"
+                    checked={hearSelf}
+                    onChange={(e) => setHearSelf(e.target.checked)}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                  <span className="switch-label">{hearSelf ? 'Hear' : 'Muted'}</span>
+                </label>
+              </div>
               <select
                 id="output"
                 value={outputId}
@@ -651,22 +932,26 @@ function App(): React.JSX.Element {
             <div
               className="meter"
               role="meter"
-              aria-label="input level"
+              aria-label="Input level"
+              aria-valuemin={0}
+              aria-valuemax={100}
               aria-valuenow={Math.round(meterPct)}
             >
               <div className="meter-fill" style={{ width: `${meterPct}%` }} />
             </div>
 
             <p className="hint">
-              {running
-                ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
-                : 'Pick devices, click start, and allow the microphone.'}
+              {!running
+                ? 'Pick devices, click start, and allow the microphone.'
+                : hearSelf
+                  ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
+                  : 'Self-monitoring is off — flip “Hear” above to check your voice. It still routes to apps and records.'}
             </p>
 
             {running && (
               <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>
             )}
-            {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
+            {(error || devices.error) && <p className="error" role="alert">⚠ {error || devices.error}</p>}
           </div>
         </section>
 
@@ -682,9 +967,19 @@ function App(): React.JSX.Element {
               {recorder.status === 'recording' ? '■ Stop recording' : '● Record'}
             </button>
 
+            {/* Screen-reader status announces discrete transitions; the visible
+                timer below is hidden from it so the ticking clock isn't read out. */}
+            <span className="sr-only" role="status">
+              {recorder.status === 'recording'
+                ? 'Recording in progress'
+                : recorder.recording
+                  ? 'Recording ready to preview and save'
+                  : ''}
+            </span>
+
             {recorder.status === 'recording' && (
-              <p className="stat record-elapsed">
-                <span className="record-dot" aria-hidden="true" />
+              <p className="stat record-elapsed" aria-hidden="true">
+                <span className="record-dot" />
                 Recording… {fmtClock(recorder.elapsedMs)}
               </p>
             )}
@@ -707,7 +1002,7 @@ function App(): React.JSX.Element {
               </div>
             )}
 
-            {recorder.error && <p className="error">⚠ {recorder.error}</p>}
+            {recorder.error && <p className="error" role="alert">⚠ {recorder.error}</p>}
 
             <p className="hint">
               {running
@@ -739,7 +1034,7 @@ function App(): React.JSX.Element {
           <ol className="onboarding-steps">
             <li>Download &amp; install VB-CABLE, then reboot if prompted.</li>
             <li>Come back and click <strong>Re-check</strong>.</li>
-            <li>Pick “CABLE Input” under “Send to”, and you’re routed.</li>
+            <li>Back in Timbre, routing turns on with “CABLE Input” selected automatically.</li>
           </ol>
           <div className="onboarding-actions">
             <a

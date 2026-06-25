@@ -15,6 +15,11 @@ export function useAudioEngine() {
   // Whether routing is enabled. The cable element always plays; we gate it by
   // muting so "off" emits silence to its sink instead of leaking to default.
   const cableEnabledRef = useRef(false)
+  // Whether the user hears their own processed voice. Default off — self-
+  // monitoring is mostly for testing, and hearing yourself with latency while
+  // talking in Discord is unpleasant. Muting the monitor element silences local
+  // playback only; the routing cable and the recording mix are untouched.
+  const monitorEnabledRef = useRef(false)
 
   const [running, setRunning] = useState(false)
   const [level, setLevel] = useState(0)
@@ -39,6 +44,9 @@ export function useAudioEngine() {
         const monitorEl = monitorElRef.current
         if (monitorEl) {
           monitorEl.srcObject = engine.monitorStream
+          // Apply the self-monitoring state before play() so a fresh start
+          // doesn't briefly play the monitor when "Hear yourself" is off.
+          monitorEl.muted = !monitorEnabledRef.current
           await monitorEl.play()
         }
 
@@ -97,6 +105,14 @@ export function useAudioEngine() {
     if (el) el.muted = !enabled
   }, [])
 
+  // Toggle self-monitoring (hearing yourself) live: mute/unmute the monitor
+  // element. Tracked in a ref so a (re)start applies the current state.
+  const setMonitorEnabled = useCallback((enabled: boolean) => {
+    monitorEnabledRef.current = enabled
+    const el = monitorElRef.current
+    if (el) el.muted = !enabled
+  }, [])
+
   /** Switch the active voice; takes effect live when running. */
   const setPreset = useCallback((preset: VoicePreset) => {
     engineRef.current?.setPreset(preset)
@@ -110,6 +126,14 @@ export function useAudioEngine() {
   /** The live post-effects voice + soundboard mix stream, for recording (M5).
    *  Stable identity; resolves the current stream (null until started). */
   const getRecordStream = useCallback(() => engineRef.current?.recordStream ?? null, [])
+
+  /** Fill `target` with the current post-effects spectrum for the visualizer (M6).
+   *  Stable identity (the Visualizer owns its own RAF loop and reads each frame);
+   *  returns false when not running so it can render an idle state. */
+  const getFrequencyData = useCallback(
+    (target: Uint8Array<ArrayBuffer>) => engineRef.current?.getFrequencyData(target) ?? false,
+    []
+  )
 
   /** Play a decoded soundboard clip into both outputs; returns a stop() handle. */
   const playClip = useCallback(
@@ -157,12 +181,14 @@ export function useAudioEngine() {
     setMonitorSink,
     setCableSink,
     setCableEnabled,
+    setMonitorEnabled,
     setPreset,
     setParam,
     playClip,
     stopClip,
     stopAllClips,
     getRecordStream,
+    getFrequencyData,
     monitorElRef,
     cableElRef
   }

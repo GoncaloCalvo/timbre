@@ -35,6 +35,11 @@ export class AudioEngine {
   private recordDest: MediaStreamAudioDestinationNode | null = null
   private analyser: AnalyserNode | null = null
   private levelBuffer: Float32Array<ArrayBuffer> | null = null
+  // A second analyser for the M6 visualizer. Unlike the RMS meter above (which
+  // taps the RAW pre-effects input), this reads the POST-effects mix — the voice
+  // chain tail PLUS every soundboard clip — so the display reacts to the active
+  // voice and to fired clips, matching what others actually hear.
+  private vizAnalyser: AnalyserNode | null = null
   // The effect chain built from `preset`, in order, between source and fan-out.
   private preset: VoicePreset = DEFAULT_PRESET
   private chain: EffectInstance[] = []
@@ -98,6 +103,12 @@ export class AudioEngine {
     this.analyser.fftSize = 1024
     this.levelBuffer = new Float32Array(this.analyser.fftSize)
 
+    // Visualizer tap (post-effects). Smoothing damps frame-to-frame jitter so the
+    // bars read as a settled spectrum rather than a flicker.
+    this.vizAnalyser = this.ctx.createAnalyser()
+    this.vizAnalyser.fftSize = 2048
+    this.vizAnalyser.smoothingTimeConstant = 0.82
+
     // Build the effect chain from the current preset and wire up the graph.
     this.buildChain()
   }
@@ -132,6 +143,9 @@ export class AudioEngine {
     toneConnect(head, monitorDest)
     toneConnect(head, cableDest)
     toneConnect(head, recordDest)
+    // Visualizer sees the processed voice tail; clip players add themselves in
+    // playClip(), so the spectrum mirrors the full record/cable mix.
+    if (this.vizAnalyser) toneConnect(head, this.vizAnalyser)
 
     // Meter the raw input (pre-effects), tapped straight off the source.
     if (analyser) source.connect(analyser)
@@ -171,6 +185,8 @@ export class AudioEngine {
     // Always in the recording mix (it captures what others hear), regardless of
     // the "hear clips yourself" monitor toggle.
     gain.connect(recordDest)
+    // ...and in the visualizer, so firing a pad shows up on the display.
+    if (this.vizAnalyser) gain.connect(this.vizAnalyser)
     if (opts?.toMonitor !== false) gain.connect(monitorDest)
 
     this.clipPlayers.add(src)
@@ -223,6 +239,16 @@ export class AudioEngine {
     if (node) node.params = { ...node.params, [key]: value }
   }
 
+  /** Fill `target` with the current post-effects byte spectrum (0..255 per bin)
+   *  for the visualizer. `target` should be frequencyBinCount long (fftSize/2 =
+   *  1024). Returns false when not running, so the caller can render an idle
+   *  state without holding a stale frame. */
+  getFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {
+    if (!this.vizAnalyser) return false
+    this.vizAnalyser.getByteFrequencyData(target)
+    return true
+  }
+
   /** RMS input level 0..1 for a simple meter; 0 when stopped. */
   getLevel(): number {
     if (!this.analyser || !this.levelBuffer) return 0
@@ -239,6 +265,7 @@ export class AudioEngine {
     this.clipPlayers.clear()
     this.source?.disconnect()
     this.analyser?.disconnect()
+    this.vizAnalyser?.disconnect()
     for (const fx of this.chain) fx.dispose()
     this.chain = []
     this.monitorDest?.disconnect()
@@ -254,5 +281,6 @@ export class AudioEngine {
     this.recordDest = null
     this.analyser = null
     this.levelBuffer = null
+    this.vizAnalyser = null
   }
 }

@@ -163,11 +163,89 @@ const reverb: EffectDef = {
   }
 }
 
+// Distortion: a WaveShaperNode applies a non-linear curve, adding harmonics/grit.
+// `drive` shapes the curve (more = harsher); `level` is makeup gain to tame the
+// boosted output. 4x oversampling keeps aliasing down on a voice signal.
+function makeDistortionCurve(drive: number): Float32Array<ArrayBuffer> {
+  const n = 1024
+  const curve = new Float32Array(n)
+  const deg = Math.PI / 180
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1
+    curve[i] = ((3 + drive) * x * 20 * deg) / (Math.PI + drive * Math.abs(x))
+  }
+  return curve
+}
+
+const distortion: EffectDef = {
+  type: 'distortion',
+  label: 'Distortion',
+  params: [
+    { key: 'drive', label: 'Drive', min: 0, max: 100, step: 1, default: 25 },
+    { key: 'level', label: 'Level', min: 0, max: 1, step: 0.01, default: 0.7 }
+  ],
+  build(ctx, params) {
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = makeDistortionCurve(params.drive)
+    shaper.oversample = '4x'
+    const out = ctx.createGain()
+    out.gain.value = params.level
+    shaper.connect(out)
+    return {
+      input: shaper,
+      output: out,
+      setParam(key, value) {
+        if (key === 'drive') shaper.curve = makeDistortionCurve(value)
+        else if (key === 'level') out.gain.value = value
+      },
+      dispose() {
+        shaper.disconnect()
+        out.disconnect()
+      }
+    }
+  }
+}
+
+// Bandpass: a high-pass then low-pass in series, keeping only a frequency band —
+// the basis for telephone/radio voices. `low` is the high-pass cutoff (rolls off
+// below it); `high` is the low-pass cutoff (rolls off above it).
+const bandpass: EffectDef = {
+  type: 'bandpass',
+  label: 'Band',
+  params: [
+    { key: 'low', label: 'Low cut', min: 100, max: 2000, step: 10, default: 300, unit: 'Hz' },
+    { key: 'high', label: 'High cut', min: 1000, max: 8000, step: 50, default: 3400, unit: 'Hz' }
+  ],
+  build(ctx, params) {
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = params.low
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = params.high
+    hp.connect(lp)
+    return {
+      input: hp,
+      output: lp,
+      setParam(key, value) {
+        if (key === 'low') hp.frequency.value = value
+        else if (key === 'high') lp.frequency.value = value
+      },
+      dispose() {
+        hp.disconnect()
+        lp.disconnect()
+      }
+    }
+  }
+}
+
 /** Registry of known effect types, keyed by `type`. */
 export const EFFECT_REGISTRY: Record<string, EffectDef> = {
   [pitch.type]: pitch,
   [ringmod.type]: ringmod,
-  [reverb.type]: reverb
+  [reverb.type]: reverb,
+  [distortion.type]: distortion,
+  [bandpass.type]: bandpass
 }
 
 /** Fill any params the config omits with the def's defaults. */
@@ -195,6 +273,23 @@ export const PRESETS: VoicePreset[] = [
     name: 'Monster',
     nodes: [
       { type: 'pitch', params: { pitch: -7 } },
+      { type: 'reverb', params: { mix: 0.3, decay: 2.5 } }
+    ]
+  },
+  {
+    id: 'telephone',
+    name: 'Telephone',
+    nodes: [
+      { type: 'bandpass', params: { low: 500, high: 3000 } },
+      { type: 'distortion', params: { drive: 12, level: 0.9 } }
+    ]
+  },
+  {
+    id: 'demon',
+    name: 'Demon',
+    nodes: [
+      { type: 'pitch', params: { pitch: -8 } },
+      { type: 'distortion', params: { drive: 30, level: 0.55 } },
       { type: 'reverb', params: { mix: 0.3, decay: 2.5 } }
     ]
   }

@@ -25,9 +25,14 @@
   --silk: #ece6d6; /* cream silkscreen — primary text */
   --steel: #7e9389; /* sage-grey — secondary / inactive */
 
-  /* Light source */
-  --amber: #f4a93c; /* the LED / live accent — the signature */
-  --amber-deep: #c9781e; /* amber edge / shadow */
+  /* Light source. The accent is held as RGB channel triplets so every glow can
+     compose rgba(var(--amber-rgb), a) from one source — that's what lets the
+     colorway switcher re-tint the whole instrument by swapping two variables.
+     Named --amber* for continuity (amber is the default/signature colorway). */
+  --amber-rgb: 244, 169, 60; /* the LED / live accent — the signature */
+  --amber-deep-rgb: 201, 120, 30; /* amber edge / shadow */
+  --amber: rgb(var(--amber-rgb));
+  --amber-deep: rgb(var(--amber-deep-rgb));
   --patch: #dc5a39; /* warm red — stop / alerts */
   --good: #63b58c; /* signal-meter low end */
 
@@ -36,6 +41,21 @@
   --font-mono: 'Consolas', 'Cascadia Mono', ui-monospace, monospace;
 
   --radius: 14px;
+}
+
+/* Colorway switcher (M6): swap just the accent triplets; the single-light-source
+   design is unchanged, only recolored. Set as data-accent on <html>. */
+[data-accent='cyan'] {
+  --amber-rgb: 64, 200, 214;
+  --amber-deep-rgb: 28, 150, 165;
+}
+[data-accent='crimson'] {
+  --amber-rgb: 233, 84, 96;
+  --amber-deep-rgb: 180, 48, 60;
+}
+[data-accent='green'] {
+  --amber-rgb: 99, 200, 130;
+  --amber-deep-rgb: 48, 150, 90;
 }
 
 body {
@@ -49,14 +69,17 @@ body {
 }
 
 .app {
-  max-width: 1200px;
+  /* Wide enough that all four dashboard cards sit in a single row on a fullscreen
+     window (4 x 312 + 3 x 16 gap = 1296 of content, + 48 padding). Narrower
+     windows reflow the grid to 3 / 2 / 1 columns. */
+  max-width: 1360px;
   margin: 0 auto;
   padding: 32px 24px 48px;
 }
 
-/* Three faceplate "pedals" side by side on a wide screen; reflows to 2 then 1
-   column as the window narrows (minmax floor keeps each panel usable). Tops are
-   aligned rather than stretched, so a short panel doesn't grow empty space. */
+/* Four faceplate "pedals" side by side on a fullscreen window; reflows to 3 / 2
+   / 1 columns as the window narrows (minmax floor keeps each panel usable). Tops
+   are aligned rather than stretched, so a short panel doesn't grow empty space. */
 .dashboard {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(312px, 1fr));
@@ -87,6 +110,10 @@ body {
   justify-content: space-between;
   padding: 18px 24px;
   margin-bottom: 16px;
+  /* Sit above the click-away backdrop so the cheat-sheet popover (anchored
+     inside) stays visible and interactive when open. */
+  position: relative;
+  z-index: 60;
   background: var(--faceplate);
   border: 1px solid var(--edge);
   border-radius: var(--radius);
@@ -141,8 +168,215 @@ body {
   background: var(--amber);
   border-color: var(--amber-deep);
   box-shadow:
-    0 0 6px 1px rgba(244, 169, 60, 0.7),
+    0 0 6px 1px rgba(var(--amber-rgb), 0.7),
     inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  /* Slow amber breathing while live — the instrument's heartbeat. */
+  animation: led-breathe 2.4s ease-in-out infinite;
+}
+
+/* Right side of the nameplate: the accent swatches, help button and LIVE
+   indicator. Position-relative so the cheat-sheet popover anchors to it. */
+.brand-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Colorway swatches — small recessed jewels; the active one wears a ring in its
+   own colour. Each swatch shows its accent via the swatch--<id> class. */
+.accent-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.12s ease;
+}
+.swatch:hover {
+  transform: scale(1.12);
+}
+.swatch[aria-checked='true'] {
+  /* Gap ring in the swatch's own colour (currentColor set per class). */
+  box-shadow:
+    0 0 0 2px var(--faceplate),
+    0 0 0 3px currentColor,
+    0 0 8px 0 currentColor;
+}
+.swatch:focus-visible {
+  outline: 2px solid var(--silk);
+  outline-offset: 2px;
+}
+.swatch--amber {
+  color: rgb(244, 169, 60);
+  background: rgb(244, 169, 60);
+}
+.swatch--cyan {
+  color: rgb(64, 200, 214);
+  background: rgb(64, 200, 214);
+}
+.swatch--crimson {
+  color: rgb(233, 84, 96);
+  background: rgb(233, 84, 96);
+}
+.swatch--green {
+  color: rgb(99, 200, 130);
+  background: rgb(99, 200, 130);
+}
+
+/* Help button — a recessed "?" jewel that toggles the shortcuts cheat-sheet. */
+.help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--steel);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.help-btn:hover {
+  color: var(--silk);
+  border-color: var(--hairline);
+}
+.help-btn[aria-expanded='true'] {
+  color: var(--amber);
+  border-color: var(--amber-deep);
+}
+.help-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* Invisible full-screen catcher: a click anywhere outside the popover closes it.
+   Sits below the brandplate (z 60) but above page content. */
+.shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: default;
+}
+
+/* Cheat-sheet popover, anchored under the help button. */
+.shortcuts-pop {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 70;
+  width: 308px;
+  padding: 16px 18px 18px;
+  background: var(--faceplate);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 22px 50px -20px #000;
+  animation: notice-in 0.18s ease both;
+}
+.shortcuts-title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--steel);
+}
+.shortcuts-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.shortcuts-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.shortcuts-list dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--steel);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.shortcuts-list dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--silk);
+  text-align: right;
+}
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--silk);
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.shortcuts-note {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--steel);
+}
+
+/* --- Output display (M6 visualizer) ----------------------------------------- */
+
+/* Full-width readout window above the dashboard — the instrument's "screen".
+   An outer faceplate bar holding a recessed, glowing spectrum well. */
+.display {
+  position: relative;
+  margin-bottom: 16px;
+  padding: 14px;
+  background: var(--faceplate);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 40px -24px #000;
+}
+.display-well {
+  position: relative;
+  height: 104px;
+  background: radial-gradient(120% 160% at 50% 100%, #10201b 0%, var(--well) 70%);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+.display-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 /* --- Panel cards ------------------------------------------------------------ */
@@ -292,10 +526,10 @@ body {
 .voice-card.active {
   color: var(--amber);
   border-color: var(--amber);
-  background: linear-gradient(180deg, rgba(244, 169, 60, 0.13), rgba(244, 169, 60, 0.04));
+  background: linear-gradient(180deg, rgba(var(--amber-rgb), 0.13), rgba(var(--amber-rgb), 0.04));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 0 16px -6px rgba(244, 169, 60, 0.6);
+    0 0 16px -6px rgba(var(--amber-rgb), 0.6);
 }
 .voice-card.active .voice-name {
   color: var(--amber);
@@ -303,7 +537,7 @@ body {
 .voice-card.active .voice-led {
   background: var(--amber);
   border-color: var(--amber-deep);
-  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.7);
+  box-shadow: 0 0 6px 1px rgba(var(--amber-rgb), 0.7);
 }
 
 /* --- Routing on/off switch -------------------------------------------------- */
@@ -352,7 +586,7 @@ body {
 .switch input:checked + .switch-track::after {
   transform: translateX(18px);
   background: var(--amber);
-  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.6);
+  box-shadow: 0 0 6px 1px rgba(var(--amber-rgb), 0.6);
 }
 .switch input:focus-visible + .switch-track {
   outline: 2px solid var(--amber);
@@ -418,7 +652,12 @@ body {
    track height is exactly 6px and the thumb can be centred on it precisely. */
 .param input[type='range']::-webkit-slider-runnable-track {
   height: 6px;
-  background: var(--well);
+  /* Amber fill from the left up to --fill (set inline from the value), then the
+     recessed well for the remainder — a lit fader rail. */
+  background:
+    linear-gradient(90deg, var(--amber-deep), var(--amber)) left center / var(--fill, 0%) 100%
+      no-repeat,
+    var(--well);
   border-radius: 4px;
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.5),
@@ -434,7 +673,7 @@ body {
   background: var(--amber);
   border: 1px solid var(--amber-deep);
   border-radius: 50%;
-  box-shadow: 0 0 5px 0 rgba(244, 169, 60, 0.5);
+  box-shadow: 0 0 5px 0 rgba(var(--amber-rgb), 0.5);
   cursor: pointer;
   transition: filter 0.12s ease;
 }
@@ -499,7 +738,7 @@ body {
   border-color: var(--amber);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 0 16px -4px rgba(244, 169, 60, 0.7);
+    0 0 16px -4px rgba(var(--amber-rgb), 0.7);
 }
 .pad:focus-visible {
   outline: 2px solid var(--amber);
@@ -509,14 +748,14 @@ body {
   opacity: 0.45;
   cursor: default;
 }
-/* Lit while any instance of the clip is sounding — steady amber (no pulse;
-   animation is held for the M6 polish pass). */
+/* Lit while any instance of the clip is sounding — amber, with the corner jewel
+   pulsing (see .pad.playing .pad-led). */
 .pad.playing {
   color: var(--amber);
   border-color: var(--amber);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 0 16px -5px rgba(244, 169, 60, 0.65);
+    0 0 16px -5px rgba(var(--amber-rgb), 0.65);
 }
 /* Corner status jewel, mirroring the voice card / LIVE LED. Dark until playing. */
 .pad-led {
@@ -532,7 +771,9 @@ body {
 .pad.playing .pad-led {
   background: var(--amber);
   border-color: var(--amber-deep);
-  box-shadow: 0 0 6px 1px rgba(244, 169, 60, 0.7);
+  box-shadow: 0 0 6px 1px rgba(var(--amber-rgb), 0.7);
+  /* Gentle pulse while the clip sounds. */
+  animation: pad-pulse 1.2s ease-in-out infinite;
 }
 .pad-name {
   font-size: 12px;
@@ -590,7 +831,7 @@ body {
 .pad-key-btn.capturing {
   color: var(--amber);
   border-color: var(--amber);
-  box-shadow: 0 0 12px -4px rgba(244, 169, 60, 0.7);
+  box-shadow: 0 0 12px -4px rgba(var(--amber-rgb), 0.7);
 }
 .pad-key-esc {
   padding: 1px 4px;
@@ -689,7 +930,7 @@ body {
   background: var(--amber);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 0 14px -2px rgba(244, 169, 60, 0.5);
+    0 0 14px -2px rgba(var(--amber-rgb), 0.5);
 }
 .btn-stop {
   width: 100%;
@@ -774,6 +1015,19 @@ a.btn {
   transition: width 0.06s linear;
 }
 
+/* Visually hidden, but available to screen readers (live-region status text). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* --- Supporting text -------------------------------------------------------- */
 
 .hint {
@@ -789,15 +1043,65 @@ a.btn {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* Empty state (soundboard with no clips): a centered recessed panel with a
+   monoline pad-grid glyph, inviting the user toward Import. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 18px;
+  text-align: center;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+  animation: notice-in 0.3s ease both;
+}
+.empty-icon {
+  display: flex;
+  color: var(--steel);
+  opacity: 0.75;
+}
+.empty-title {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--silk);
+}
+.empty-text {
+  margin: 0;
+  max-width: 36ch;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--steel);
+}
+.empty-text strong {
+  color: var(--silk);
+  font-weight: 600;
+}
+
+/* Recessed alert callout: patch-tinted with a left accent rail, so a problem
+   reads as a distinct strip rather than loose red text. Shared by every error
+   site (soundboard, hotkeys, devices, recorder). */
 .error {
   margin: 12px 0 0;
+  padding: 9px 12px;
   color: var(--patch);
   font-size: 13px;
+  line-height: 1.45;
+  background: rgba(220, 90, 57, 0.08);
+  border: 1px solid rgba(220, 90, 57, 0.38);
+  border-left: 3px solid var(--patch);
+  border-radius: 8px;
+  animation: notice-in 0.25s ease both;
 }
 
 /* --- Record (M5) ------------------------------------------------------------ */
 
-/* "Recording…" readout with a steady red capture jewel (pulse held for M6). */
+/* "Recording…" readout with a pulsing red capture jewel. */
 .record-elapsed {
   display: flex;
   align-items: center;
@@ -810,6 +1114,8 @@ a.btn {
   border-radius: 50%;
   background: var(--patch);
   box-shadow: 0 0 6px 1px rgba(220, 90, 57, 0.7);
+  /* Urgent red blink while capturing. */
+  animation: capture-pulse 1.1s ease-in-out infinite;
 }
 
 .record-result {
@@ -829,4 +1135,105 @@ a.btn {
 .record-actions .btn {
   width: auto;
   flex: 1;
+}
+
+/* --- Motion (M6) ------------------------------------------------------------ */
+
+/* Status jewels breathe rather than sit dead — the single amber light source
+   feeling alive. The recording jewel blinks red and faster, reading as urgent. */
+@keyframes led-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 5px 1px rgba(var(--amber-rgb), 0.55),
+      inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 12px 2px rgba(var(--amber-rgb), 0.95),
+      inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  }
+}
+@keyframes pad-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 5px 1px rgba(var(--amber-rgb), 0.5);
+  }
+  50% {
+    box-shadow: 0 0 8px 1px rgba(var(--amber-rgb), 0.72);
+  }
+}
+@keyframes capture-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 5px 1px rgba(220, 90, 57, 0.6);
+  }
+  50% {
+    opacity: 0.4;
+    box-shadow: 0 0 12px 2px rgba(220, 90, 57, 0.95);
+  }
+}
+
+/* Page-load: panels settle in from below in a quick stagger, top to bottom, so
+   the instrument "powers on" rather than snapping into place. `both` holds the
+   hidden start state through the delay. */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Lighter slide for callouts/empty states that appear in response to an action. */
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.brandplate {
+  animation: panel-in 0.5s ease both;
+}
+.display {
+  animation: panel-in 0.5s ease 0.08s both;
+}
+.dashboard > .card {
+  animation: panel-in 0.5s ease both;
+}
+.dashboard > .card:nth-child(1) {
+  animation-delay: 0.16s;
+}
+.dashboard > .card:nth-child(2) {
+  animation-delay: 0.24s;
+}
+.dashboard > .card:nth-child(3) {
+  animation-delay: 0.32s;
+}
+.dashboard > .card:nth-child(4) {
+  animation-delay: 0.4s;
+}
+
+/* Respect a user's reduced-motion preference: drop every looping pulse and the
+   entrance animation, leaving the static lit states intact. */
+@media (prefers-reduced-motion: reduce) {
+  .live.live-on .led,
+  .pad.playing .pad-led,
+  .record-dot,
+  .brandplate,
+  .display,
+  .dashboard > .card,
+  .empty,
+  .error,
+  .shortcuts-pop {
+    animation: none;
+  }
 }

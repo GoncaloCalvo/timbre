@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAudioEngine } from './hooks/useAudioEngine'
 import { useAudioDevices, type DeviceInfo } from './hooks/useAudioDevices'
 import { useSoundboard } from './hooks/useSoundboard'
+import { useRecorder } from './hooks/useRecorder'
 import {
   PRESETS,
   DEFAULT_PRESET,
@@ -121,6 +122,21 @@ function toAccelerator(e: KeyboardEvent): string | null {
   return [...mods, key].join('+')
 }
 
+// "M:SS" from milliseconds, for the record elapsed / duration readouts.
+const fmtClock = (ms: number): string => {
+  const total = Math.floor(ms / 1000)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+// Timestamped default filename so saved takes don't collide in the save dialog.
+const defaultRecordingName = (): string => {
+  const d = new Date()
+  const p = (n: number): string => n.toString().padStart(2, '0')
+  return `timbre-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.webm`
+}
+
 function App(): React.JSX.Element {
   const {
     running,
@@ -137,11 +153,27 @@ function App(): React.JSX.Element {
     playClip,
     stopClip,
     stopAllClips,
+    getRecordStream,
     monitorElRef,
     cableElRef
   } = useAudioEngine()
   const devices = useAudioDevices()
   const soundboard = useSoundboard()
+  const recorder = useRecorder(getRecordStream)
+
+  const onRecordToggle = (): void => {
+    if (recorder.status === 'recording') recorder.stop()
+    else recorder.start()
+  }
+
+  // Save the held recording: hand its bytes to main for the dialog + file write,
+  // then clear it on success so the card returns to its idle state.
+  const onSaveRecording = async (): Promise<void> => {
+    if (!recorder.recording) return
+    const buf = await recorder.recording.blob.arrayBuffer()
+    const res = await window.api.saveRecording(buf, defaultRecordingName())
+    if (res.saved) recorder.clear()
+  }
 
   // Whether you hear your own clips. Off = clips go only to the cable (others
   // hear them, you don't) — handy for stealth stings. On by default.
@@ -272,6 +304,14 @@ function App(): React.JSX.Element {
   useEffect(() => {
     if (!running) setPlaying({})
   }, [running])
+
+  // Stopping monitoring kills the record-mix stream, but MediaRecorder won't
+  // notice (its dest track doesn't fire 'ended'), so it would keep "recording"
+  // silence with the timer ticking. Finalize the take when the pipe stops so the
+  // card resets and the user keeps what they captured.
+  useEffect(() => {
+    if (!running && recorder.status === 'recording') recorder.stop()
+  }, [running, recorder.status, recorder.stop])
 
   // RMS speech sits low; scale so the meter reads naturally, clamp at 100%.
   const meterPct = Math.min(100, level * 220)
@@ -627,6 +667,53 @@ function App(): React.JSX.Element {
               <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>
             )}
             {(error || devices.error) && <p className="error">⚠ {error || devices.error}</p>}
+          </div>
+        </section>
+
+        {/* --- Record ---------------------------------------------------------- */}
+        <section className="card panel-card">
+          <h2 className="panel-title">Record</h2>
+          <div className="panel">
+            <button
+              className={`btn ${recorder.status === 'recording' ? 'btn-stop' : 'btn-start'}`}
+              onClick={onRecordToggle}
+              disabled={!running}
+            >
+              {recorder.status === 'recording' ? '■ Stop recording' : '● Record'}
+            </button>
+
+            {recorder.status === 'recording' && (
+              <p className="stat record-elapsed">
+                <span className="record-dot" aria-hidden="true" />
+                Recording… {fmtClock(recorder.elapsedMs)}
+              </p>
+            )}
+
+            {recorder.recording && recorder.status !== 'recording' && (
+              <div className="record-result">
+                <audio className="record-preview" src={recorder.recording.url} controls />
+                <div className="record-actions">
+                  <button className="btn btn-start" onClick={onSaveRecording}>
+                    Save…
+                  </button>
+                  <button className="btn btn-ghost" onClick={recorder.clear}>
+                    Discard
+                  </button>
+                </div>
+                <p className="stat">
+                  {fmtClock(recorder.recording.durationMs)} ·{' '}
+                  {(recorder.recording.blob.size / 1024).toFixed(0)} KB
+                </p>
+              </div>
+            )}
+
+            {recorder.error && <p className="error">⚠ {recorder.error}</p>}
+
+            <p className="hint">
+              {running
+                ? 'Captures your processed voice plus any soundboard clips — the same mix others hear — then saves it as a WebM file.'
+                : 'Start monitoring to record your processed voice.'}
+            </p>
           </div>
         </section>
       </div>

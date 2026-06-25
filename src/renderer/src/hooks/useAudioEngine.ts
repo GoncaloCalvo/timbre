@@ -107,6 +107,10 @@ export function useAudioEngine() {
     engineRef.current?.setParam(index, key, value)
   }, [])
 
+  /** The live post-effects voice + soundboard mix stream, for recording (M5).
+   *  Stable identity; resolves the current stream (null until started). */
+  const getRecordStream = useCallback(() => engineRef.current?.recordStream ?? null, [])
+
   /** Play a decoded soundboard clip into both outputs; returns a stop() handle. */
   const playClip = useCallback(
     (buffer: AudioBuffer, opts?: { toMonitor?: boolean; onEnded?: () => void }) =>
@@ -158,6 +162,7 @@ export function useAudioEngine() {
     playClip,
     stopClip,
     stopAllClips,
+    getRecordStream,
     monitorElRef,
     cableElRef
   }

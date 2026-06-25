@@ -794,3 +794,39 @@ a.btn {
   color: var(--patch);
   font-size: 13px;
 }
+
+/* --- Record (M5) ------------------------------------------------------------ */
+
+/* "Recording…" readout with a steady red capture jewel (pulse held for M6). */
+.record-elapsed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--amber);
+}
+.record-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--patch);
+  box-shadow: 0 0 6px 1px rgba(220, 90, 57, 0.7);
+}
+
+.record-result {
+  margin-top: 16px;
+}
+/* Native controls, sized to sit like a recessed readout in the panel. */
+.record-preview {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 12px;
+}
+/* Save / Discard share a row, each taking half the width (override .btn 100%). */
+.record-actions {
+  display: flex;
+  gap: 10px;
+}
+.record-actions .btn {
+  width: auto;
+  flex: 1;
+}

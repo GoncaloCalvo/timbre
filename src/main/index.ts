@@ -1,4 +1,5 @@
-import { app, shell, BrowserWindow, session, ipcMain, globalShortcut } from 'electron'
+import { app, shell, BrowserWindow, session, ipcMain, globalShortcut, dialog } from 'electron'
+import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
@@ -39,6 +40,29 @@ function registerHotkeys(): void {
       hotkeys.delete(id)
     }
   })
+}
+
+// Record & export (M5): the renderer captures the processed mix and hands us the
+// encoded bytes; main owns the save dialog and the file write (renderer has no
+// fs access). Returns the saved path, or saved:false if the user cancelled.
+function registerRecording(): void {
+  ipcMain.handle(
+    'record:save',
+    async (
+      _e,
+      bytes: ArrayBuffer,
+      suggestedName: string
+    ): Promise<{ saved: boolean; filePath?: string }> => {
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Save recording',
+        defaultPath: suggestedName,
+        filters: [{ name: 'WebM audio', extensions: ['webm'] }]
+      })
+      if (canceled || !filePath) return { saved: false }
+      await writeFile(filePath, Buffer.from(bytes))
+      return { saved: true, filePath }
+    }
+  )
 }
 
 function createWindow(): void {
@@ -90,6 +114,7 @@ app.whenReady().then(() => {
   })
 
   registerHotkeys()
+  registerRecording()
   createWindow()
 })
 

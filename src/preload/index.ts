@@ -13,7 +13,14 @@ const api = {
     const listener = (_e: IpcRendererEvent, id: string): void => cb(id)
     ipcRenderer.on('hotkey:trigger', listener)
     return () => ipcRenderer.removeListener('hotkey:trigger', listener)
-  }
+  },
+  // Record & export (M5): hand recorded bytes to main, which shows a save dialog
+  // and writes the file. Resolves with the chosen path, or saved:false on cancel.
+  saveRecording: (
+    bytes: ArrayBuffer,
+    suggestedName: string
+  ): Promise<{ saved: boolean; filePath?: string }> =>
+    ipcRenderer.invoke('record:save', bytes, suggestedName)
 }
 
 if (process.contextIsolated) {

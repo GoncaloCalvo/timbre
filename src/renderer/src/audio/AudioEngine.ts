@@ -28,6 +28,11 @@ export class AudioEngine {
   private source: MediaStreamAudioSourceNode | null = null
   private monitorDest: MediaStreamAudioDestinationNode | null = null
   private cableDest: MediaStreamAudioDestinationNode | null = null
+  // A third fan-out tap dedicated to recording (M5). It carries the same
+  // post-effects voice + soundboard mix as the cable, but independent of the
+  // routing mute and the "hear clips yourself" toggle, so a recording always
+  // captures what others would hear regardless of the live monitor/route state.
+  private recordDest: MediaStreamAudioDestinationNode | null = null
   private analyser: AnalyserNode | null = null
   private levelBuffer: Float32Array<ArrayBuffer> | null = null
   // The effect chain built from `preset`, in order, between source and fan-out.
@@ -46,6 +51,11 @@ export class AudioEngine {
   /** Stream to attach to the cable <audio> element's srcObject. */
   get cableStream(): MediaStream | null {
     return this.cableDest?.stream ?? null
+  }
+
+  /** Stream of the post-effects voice + soundboard mix, for MediaRecorder (M5). */
+  get recordStream(): MediaStream | null {
+    return this.recordDest?.stream ?? null
   }
 
   /** Latency the context reports, in milliseconds (base + output). */
@@ -81,6 +91,7 @@ export class AudioEngine {
     this.source = this.ctx.createMediaStreamSource(this.stream)
     this.monitorDest = this.ctx.createMediaStreamDestination()
     this.cableDest = this.ctx.createMediaStreamDestination()
+    this.recordDest = this.ctx.createMediaStreamDestination()
 
     // Metering tap — does not affect the monitored signal.
     this.analyser = this.ctx.createAnalyser()
@@ -95,8 +106,8 @@ export class AudioEngine {
   // (plus the raw metering tap). Safe to call again to rebuild live: it detaches
   // the source and disposes the previous chain first.
   private buildChain(): void {
-    const { ctx, source, monitorDest, cableDest, analyser } = this
-    if (!ctx || !source || !monitorDest || !cableDest) return
+    const { ctx, source, monitorDest, cableDest, recordDest, analyser } = this
+    if (!ctx || !source || !monitorDest || !cableDest || !recordDest) return
 
     // Detach the source from everything and tear down the old chain.
     source.disconnect()
@@ -120,6 +131,7 @@ export class AudioEngine {
     }
     toneConnect(head, monitorDest)
     toneConnect(head, cableDest)
+    toneConnect(head, recordDest)
 
     // Meter the raw input (pre-effects), tapped straight off the source.
     if (analyser) source.connect(analyser)
@@ -148,14 +160,17 @@ export class AudioEngine {
     buffer: AudioBuffer,
     opts?: { toMonitor?: boolean; onEnded?: () => void }
   ): () => void {
-    const { ctx, monitorDest, cableDest } = this
-    if (!ctx || !monitorDest || !cableDest) return () => {}
+    const { ctx, monitorDest, cableDest, recordDest } = this
+    if (!ctx || !monitorDest || !cableDest || !recordDest) return () => {}
 
     const src = ctx.createBufferSource()
     src.buffer = buffer
     const gain = ctx.createGain()
     src.connect(gain)
     gain.connect(cableDest)
+    // Always in the recording mix (it captures what others hear), regardless of
+    // the "hear clips yourself" monitor toggle.
+    gain.connect(recordDest)
     if (opts?.toMonitor !== false) gain.connect(monitorDest)
 
     this.clipPlayers.add(src)
@@ -228,6 +243,7 @@ export class AudioEngine {
     this.chain = []
     this.monitorDest?.disconnect()
     this.cableDest?.disconnect()
+    this.recordDest?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
     void this.ctx?.close()
     this.ctx = null
@@ -235,6 +251,7 @@ export class AudioEngine {
     this.source = null
     this.monitorDest = null
     this.cableDest = null
+    this.recordDest = null
     this.analyser = null
     this.levelBuffer = null
   }

@@ -1,7 +1,9 @@
-# MDD — Voice Changer (working title: *TBD*)
+# MDD — TIMBRE (Voice Changer)
 
 A free, desktop voice changer in the spirit of Voicemod. Windows-only.
 Built as a portfolio piece, optimised to show off **polished UI/UX**.
+
+> Design & architecture document. For setup and usage, see the [README](README.md).
 
 ---
 
@@ -126,10 +128,10 @@ Recommended order respects dependencies but you could swap M4/M5.
 
 ---
 
-## 7. Open questions (fill before kickoff)
+## 7. Open questions — resolved
 
-- Project name?
-- Target a specific Windows version floor (10? 11?)
-- How many starter voices for v1 (suggest 6–8)?
-- Soundboard: bundle any default sounds, or import-only? (import-only avoids
-  any licensing questions — recommended.)
+- **Project name** → **TIMBRE**.
+- **Windows version floor** → **Windows 11**.
+- **Starter voices** → **8** (None, Chipmunk, Deep, Robot, Hall, Monster,
+  Telephone, Demon).
+- **Soundboard sounds** → **import-only** (no bundled clips; avoids licensing).

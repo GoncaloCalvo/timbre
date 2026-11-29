@@ -25,8 +25,10 @@ fans the processed signal out to two places at once:
 That dual-output split is the core of "hear yourself **and** send the transformed voice to
 Discord."
 
-The visual design is a **boutique vocal-pedal** language: a flat powder-coated
-enclosure, cream silkscreen labels, and a single amber light source (re-tintable via
+The visual design follows a **Dark Studio Hardware** aesthetic: deep carbon and
+obsidian surfaces, precision 1px hairlines, a **Balanced Bento Cockpit** layout,
+a **64-bar HUD spectrum analyzer** with peak-hold caps, a **24-segment LED VU
+meter**, and a re-tintable LED light source (Amber, Cyan, Crimson, or Green via
 the colorway switcher).
 
 ![Voices](docs/screenshot-voices.png)
@@ -34,17 +36,21 @@ the colorway switcher).
 ## Features
 
 - **8 voices** — None, Chipmunk, Deep, Robot, Hall, Monster, Telephone, Demon,
-  picked from a card grid, each a JSON preset over a generic effects engine.
+  picked from a card grid with live DSP effect-chain tags, each a JSON preset
+  over a generic effects engine.
 - **Live tuning** — every effect parameter renders as a fader you can move while
-  you talk (pitch, ring-mod, reverb, distortion, bandpass).
+  you talk (pitch, ring-mod, reverb, distortion, bandpass), with one-click reset
+  to preset defaults.
 - **Dual output + routing toggle** — monitor and VB-CABLE outputs with independent
-  device pickers; flip routing on/off without restarting the engine.
-- **Soundboard** — import local audio files into a pad grid, fire them with
-  **OS-global hotkeys** (work even when another app is focused), mixed into the
-  output so others hear them.
+  device pickers, 24-segment LED VU input meter, and instant routing/monitoring
+  toggles without restarting the engine.
+- **Soundboard** — import local audio files into a pad grid with duration badges
+  and **OS-global hotkeys** (work even when another app is focused), mixed into
+  the output so others hear them.
 - **Record & export** — capture the full voice **+** soundboard mix to a `.webm`
-  file (what others hear, not just your voice).
-- **Spectrum visualizer** — a canvas spectrum-bar display of the processed output.
+  file (what others hear, not just your voice) with inline preview and save.
+- **HUD spectrum visualizer** — a 64-bar canvas spectrum display with peak-hold
+  caps, studio graticule lines, and live routing/latency/voice telemetry.
 - **Polish** — colorway theming (Amber/Cyan/Crimson/Green), motion & state cues,
   app keyboard shortcuts, empty/error states, and an accessibility pass, all under
   `prefers-reduced-motion`.

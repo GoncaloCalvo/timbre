@@ -14,16 +14,16 @@ import {
 
 // Monoline glyphs for the voice cards. UI-only (the engine/preset data stay
 // untouched); they inherit the card's colour via currentColor, so they tint to
-// amber on the active card. Keyed by preset id with a generic waveform fallback,
-// so new voices render without needing a bespoke icon.
+// the active accent on the selected card. Keyed by preset id with a generic
+// waveform fallback, so new voices render without needing a bespoke icon.
 const Glyph = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
   <svg
     viewBox="0 0 24 24"
-    width="26"
-    height="26"
+    width="22"
+    height="22"
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.6}
+    strokeWidth={1.65}
     strokeLinecap="round"
     strokeLinejoin="round"
   >
@@ -102,6 +102,7 @@ const ACCENTS: { id: AccentId; label: string }[] = [
   { id: 'green', label: 'Green' }
 ]
 const ACCENT_KEY = 'timbre-accent'
+const VU_SEGMENTS = 24
 
 // Windows exposes pseudo-devices ('default'/'communications') alongside the
 // real ones; hide them and offer a single explicit "System default" instead.
@@ -124,6 +125,42 @@ const hydrate = (preset: VoicePreset): VoicePreset => ({
     return { type: n.type, params: def ? withDefaults(def, n.params) : { ...n.params } }
   })
 })
+
+// Concise studio summary of a preset's active DSP chain for card & HUD badges.
+function describePresetChain(preset: VoicePreset): string {
+  if (preset.nodes.length === 0) return 'RAW BYPASS'
+  const single = preset.nodes.length === 1
+  return preset.nodes
+    .map((node) => {
+      switch (node.type) {
+        case 'pitch': {
+          const st = node.params.pitch ?? 0
+          return single ? `PITCH ${st > 0 ? '+' : ''}${st}st` : 'PITCH'
+        }
+        case 'ringmod':
+          return 'RING MOD'
+        case 'reverb':
+          return 'REVERB'
+        case 'distortion':
+          return 'DRIVE'
+        case 'bandpass':
+          return 'BANDPASS'
+        default:
+          return node.type.toUpperCase()
+      }
+    })
+    .join(' · ')
+}
+
+// Check whether any fader in the working preset copy differs from its defaults.
+function isPresetModified(current: VoicePreset): boolean {
+  const base = hydrate(PRESETS.find((p) => p.id === current.id) ?? DEFAULT_PRESET)
+  if (current.nodes.length !== base.nodes.length) return true
+  return current.nodes.some((node, i) => {
+    const baseParams = base.nodes[i].params
+    return Object.keys(baseParams).some((key) => node.params[key] !== baseParams[key])
+  })
+}
 
 // Turn a keydown into an Electron accelerator (e.g. "F" or "Ctrl+Alt+H"). A bare
 // key is allowed (no modifier required) — but note it's captured OS-wide while
@@ -154,6 +191,10 @@ const fmtClock = (ms: number): string => {
   const s = total % 60
   return `${m}:${s.toString().padStart(2, '0')}`
 }
+
+// Short duration badge for soundboard pads ("1.4s" for stings, "0:12" for longer clips).
+const fmtClipDuration = (seconds: number): string =>
+  seconds < 10 ? `${seconds.toFixed(1)}s` : fmtClock(seconds * 1000)
 
 // Timestamped default filename so saved takes don't collide in the save dialog.
 const defaultRecordingName = (): string => {
@@ -206,7 +247,12 @@ function App(): React.JSX.Element {
   // Radiogroup keyboard nav: arrows move and select the accent (roving tabindex
   // handles which swatch is tab-reachable), wrapping around the four colours.
   const onAccentKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    const dir =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0
     if (!dir) return
     e.preventDefault()
     const idx = ACCENTS.findIndex((a) => a.id === accent)
@@ -373,6 +419,13 @@ function App(): React.JSX.Element {
     }))
   }
 
+  const onResetTuning = (): void => {
+    const base = PRESETS.find((p) => p.id === voice.id) ?? DEFAULT_PRESET
+    const next = hydrate(base)
+    setVoice(next)
+    setPreset(next)
+  }
+
   const [inputId, setInputId] = useState('')
   const [outputId, setOutputId] = useState('')
   const [cableId, setCableId] = useState('')
@@ -523,15 +576,44 @@ function App(): React.JSX.Element {
 
   // Onboarding only makes sense once we've actually enumerated devices.
   const showOnboarding = devices.ready && !cable
+  const voiceModified = voice.nodes.length > 0 && isPresetModified(voice)
+  const recordClockMs =
+    recorder.status === 'recording'
+      ? recorder.elapsedMs
+      : recorder.recording
+        ? recorder.recording.durationMs
+        : 0
 
   return (
     <div className="app">
       <header className="brandplate">
-        <div className="wordmark">
-          <h1>Timbre</h1>
-          <p className="tagline">Vocal effects unit</p>
+        <div className="brand-identity">
+          <div className="brand-badge" aria-hidden="true">
+            DSP-01
+          </div>
+          <div className="wordmark">
+            <h1>Timbre</h1>
+            <p className="tagline">Vocal effects &amp; routing unit</p>
+          </div>
         </div>
+
         <div className="brand-controls">
+          <button
+            type="button"
+            className={`transport-pill ${running ? 'transport-pill--on' : ''}`}
+            onClick={onToggle}
+            title="Start or stop audio engine (Ctrl+Alt+M)"
+          >
+            {running ? 'Engine On' : 'Start Engine'}
+          </button>
+
+          <div className={`live ${running ? 'live-on' : ''}`}>
+            <span className="led" aria-hidden="true" />
+            <span className="live-label" role="status">
+              {running ? 'Live' : 'Idle'}
+            </span>
+          </div>
+
           <div
             className="accent-picker"
             role="radiogroup"
@@ -552,6 +634,7 @@ function App(): React.JSX.Element {
               />
             ))}
           </div>
+
           <button
             type="button"
             className="help-btn"
@@ -564,12 +647,6 @@ function App(): React.JSX.Element {
           >
             ?
           </button>
-          <div className={`live ${running ? 'live-on' : ''}`}>
-            <span className="led" aria-hidden="true" />
-            <span className="live-label" role="status">
-              {running ? 'Live' : 'Idle'}
-            </span>
-          </div>
 
           {showShortcuts && (
             <>
@@ -622,14 +699,29 @@ function App(): React.JSX.Element {
         </div>
       </header>
 
-      <Visualizer getFrequencyData={getFrequencyData} running={running} accent={accent} />
+      <Visualizer
+        getFrequencyData={getFrequencyData}
+        running={running}
+        accent={accent}
+        voiceName={voice.name}
+        voiceChainLabel={describePresetChain(voice)}
+        latencyMs={latencyMs}
+        routeEnabled={routeEnabled}
+        cableDetected={Boolean(cable)}
+        hearSelf={hearSelf}
+        isRecording={recorder.status === 'recording'}
+      />
 
-      <div className="dashboard">
-        {/* --- Voice ----------------------------------------------------------- */}
-        <section className="card panel-card">
-          <h2 className="panel-title" id="voice-label">
-            Voice
-          </h2>
+      <main className="dashboard bento-grid">
+        {/* --- Column 1: Voice Processor & Tuning ---------------------------- */}
+        <section className="card panel-card bento-voice">
+          <div className="panel-header">
+            <h2 className="panel-title" id="voice-label">
+              <span className="panel-index">01</span>Voice
+            </h2>
+            <span className="panel-badge">{PRESETS.length} presets</span>
+          </div>
+
           <div className="panel">
             <div className="field">
               <div className="voice-grid" role="group" aria-labelledby="voice-label">
@@ -648,16 +740,25 @@ function App(): React.JSX.Element {
                         {VOICE_ICONS[p.id] ?? DEFAULT_ICON}
                       </span>
                       <span className="voice-name">{p.name}</span>
+                      <span className="voice-chain">{describePresetChain(p)}</span>
                     </button>
                   )
                 })}
               </div>
             </div>
 
-            {voice.nodes.length > 0 && (
-              <div className="field">
+            <div className="tuning-rack">
+              <div className="tuning-head">
                 <label>Tuning</label>
-                {voice.nodes.map((node, i) => {
+                {voiceModified && (
+                  <button type="button" className="btn-reset" onClick={onResetTuning}>
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              {voice.nodes.length > 0 ? (
+                voice.nodes.map((node, i) => {
                   const def = EFFECT_REGISTRY[node.type]
                   if (!def) return null
                   return (
@@ -665,7 +766,7 @@ function App(): React.JSX.Element {
                       {voice.nodes.length > 1 && <p className="param-group">{def.label}</p>}
                       {def.params.map((spec) => {
                         const val = node.params[spec.key]
-                        // Filled portion of the track (0–100%), driving the amber
+                        // Filled portion of the track (0–100%), driving the accent
                         // fill behind the thumb via a CSS custom property.
                         const fill = ((val - spec.min) / (spec.max - spec.min)) * 100
                         return (
@@ -693,18 +794,22 @@ function App(): React.JSX.Element {
                       })}
                     </div>
                   )
-                })}
-              </div>
-            )}
+                })
+              ) : (
+                <div className="tuning-bypass">
+                  Direct mic passthrough — select an effect preset above to expose live DSP faders.
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
-        {/* --- Soundboard ------------------------------------------------------ */}
-        <section className="card panel-card">
-          <h2 className="panel-title" id="soundboard-label">
-            Soundboard
-          </h2>
-          <div className="panel">
+        {/* --- Column 2: Soundboard ------------------------------------------ */}
+        <section className="card panel-card bento-soundboard">
+          <div className="panel-header">
+            <h2 className="panel-title" id="soundboard-label">
+              <span className="panel-index">02</span>Soundboard
+            </h2>
             <div className="board-actions">
               {soundboard.clips.length > 0 && running && (
                 <button type="button" className="btn btn-ghost btn-mini" onClick={stopAllClips}>
@@ -715,119 +820,133 @@ function App(): React.JSX.Element {
                 Import sounds
               </button>
             </div>
+          </div>
 
-          {soundboard.clips.length === 0 ? (
-            <div className="empty">
-              <span className="empty-icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  width="34"
-                  height="34"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
-                </svg>
-              </span>
-              <p className="empty-title">No sounds yet</p>
-              <p className="empty-text">
-                Use <strong>Import sounds</strong> to load local audio onto the pads. Tap a
-                pad to play it into your monitor and, when routing is on, into other apps.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="field-row soundboard-monitor">
-                <label htmlFor="monitor-clips">Hear clips yourself</label>
-                <label className="switch">
-                  <input
-                    id="monitor-clips"
-                    type="checkbox"
-                    checked={monitorClips}
-                    onChange={(e) => setMonitorClips(e.target.checked)}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                  <span className="switch-label">{monitorClips ? 'On' : 'Off'}</span>
-                </label>
+          <div className="panel">
+            {soundboard.clips.length === 0 ? (
+              <div className="empty">
+                <span className="empty-icon" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="34"
+                    height="34"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                  </svg>
+                </span>
+                <p className="empty-title">No sounds yet</p>
+                <p className="empty-text">
+                  Use <strong>Import sounds</strong> to load local audio onto the pads. Tap a pad
+                  to play it into your monitor and, when routing is on, into other apps.
+                </p>
+                <button type="button" className="btn btn-ghost btn-mini" onClick={onImportClick}>
+                  Import sounds
+                </button>
               </div>
-              <div className="pad-grid" role="group" aria-labelledby="soundboard-label">
-                {soundboard.clips.map((clip) => {
-                  const isPlaying = (playing[clip.id] ?? 0) > 0
-                  const accel = bindings[clip.id]
-                  const capturing = capturingId === clip.id
-                  return (
-                    <div key={clip.id} className="pad-wrap">
-                      <button
-                        type="button"
-                        className={`pad ${isPlaying ? 'playing' : ''}`}
-                        disabled={!running}
-                        title={running ? clip.name : 'Start monitoring to play clips'}
-                        onClick={() => onPlayPad(clip)}
-                      >
-                        <span className="pad-led" aria-hidden="true" />
-                        <span className="pad-name">{clip.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="pad-remove"
-                        aria-label={`Remove ${clip.name}`}
-                        onClick={() => onRemoveClip(clip.id, clip.buffer)}
-                      >
-                        ✕
-                      </button>
-                      <div className="pad-key">
-                        {capturing ? (
-                          <button
-                            type="button"
-                            className="pad-key-btn capturing"
-                            onClick={() => onSetKey(clip.id)}
-                          >
-                            Press keys… <span className="pad-key-esc">Esc</span>
-                          </button>
-                        ) : accel ? (
-                          <>
+            ) : (
+              <>
+                <div className="field-row soundboard-monitor">
+                  <label htmlFor="monitor-clips">Hear clips yourself</label>
+                  <label className="switch">
+                    <input
+                      id="monitor-clips"
+                      type="checkbox"
+                      checked={monitorClips}
+                      onChange={(e) => setMonitorClips(e.target.checked)}
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                    <span className="switch-label">{monitorClips ? 'On' : 'Off'}</span>
+                  </label>
+                </div>
+                <div className="pad-grid" role="group" aria-labelledby="soundboard-label">
+                  {soundboard.clips.map((clip) => {
+                    const isPlaying = (playing[clip.id] ?? 0) > 0
+                    const accel = bindings[clip.id]
+                    const capturing = capturingId === clip.id
+                    return (
+                      <div key={clip.id} className="pad-wrap">
+                        <button
+                          type="button"
+                          className={`pad ${isPlaying ? 'playing' : ''}`}
+                          disabled={!running}
+                          title={running ? clip.name : 'Start monitoring to play clips'}
+                          onClick={() => onPlayPad(clip)}
+                        >
+                          <span className="pad-led" aria-hidden="true" />
+                          <span className="pad-name">{clip.name}</span>
+                          <span className="pad-dur">{fmtClipDuration(clip.buffer.duration)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pad-remove"
+                          aria-label={`Remove ${clip.name}`}
+                          onClick={() => onRemoveClip(clip.id, clip.buffer)}
+                        >
+                          ✕
+                        </button>
+                        <div className="pad-key">
+                          {capturing ? (
                             <button
                               type="button"
-                              className="pad-key-btn bound"
-                              title="Click to rebind"
+                              className="pad-key-btn capturing"
                               onClick={() => onSetKey(clip.id)}
                             >
-                              {accel}
+                              Press keys… <span className="pad-key-esc">Esc</span>
                             </button>
+                          ) : accel ? (
+                            <>
+                              <button
+                                type="button"
+                                className="pad-key-btn bound"
+                                title="Click to rebind"
+                                onClick={() => onSetKey(clip.id)}
+                              >
+                                {accel}
+                              </button>
+                              <button
+                                type="button"
+                                className="pad-key-clear"
+                                aria-label={`Clear hotkey for ${clip.name}`}
+                                onClick={() => onClearKey(clip.id)}
+                              >
+                                ✕
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              className="pad-key-clear"
-                              aria-label={`Clear hotkey for ${clip.name}`}
-                              onClick={() => onClearKey(clip.id)}
+                              className="pad-key-btn"
+                              onClick={() => onSetKey(clip.id)}
                             >
-                              ✕
+                              Set key…
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="pad-key-btn"
-                            onClick={() => onSetKey(clip.id)}
-                          >
-                            Set key…
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
+                    )
+                  })}
+                </div>
+              </>
+            )}
 
-            {soundboard.error && <p className="error" role="alert">⚠ {soundboard.error}</p>}
-            {hotkeyError && <p className="error" role="alert">⚠ {hotkeyError}</p>}
+            {soundboard.error && (
+              <p className="error" role="alert">
+                ⚠ {soundboard.error}
+              </p>
+            )}
+            {hotkeyError && (
+              <p className="error" role="alert">
+                ⚠ {hotkeyError}
+              </p>
+            )}
             {soundboard.clips.length > 0 && (
               <p className="hint">
                 {running
@@ -838,180 +957,238 @@ function App(): React.JSX.Element {
           </div>
         </section>
 
-        {/* --- Setup ----------------------------------------------------------- */}
-        <section className="card panel-card">
-          <h2 className="panel-title">Setup</h2>
-          <div className="panel">
-            <div className="field">
-              <label htmlFor="input">Microphone</label>
-              <select
-                id="input"
-                value={inputId}
-                onChange={(e) => onInputChange(e.target.value)}
-                disabled={!devices.ready}
-              >
-                <option value="">System default</option>
-                {realDevices(devices.inputs).map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+        {/* --- Column 3: Stacked Setup & Record ------------------------------ */}
+        <div className="bento-stack">
+          <section className="card panel-card bento-setup">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <span className="panel-index">03</span>Setup &amp; Routing
+              </h2>
+              {running && <span className="panel-badge panel-badge--live">{latencyMs.toFixed(1)} ms</span>}
             </div>
 
-            <div className="field">
-              <div className="field-row">
-                <label htmlFor="output">Monitor output</label>
-                <label className="switch">
-                  <input
-                    id="hear-self"
-                    type="checkbox"
-                    aria-label="Hear yourself"
-                    checked={hearSelf}
-                    onChange={(e) => setHearSelf(e.target.checked)}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                  <span className="switch-label">{hearSelf ? 'Hear' : 'Muted'}</span>
-                </label>
+            <div className="panel">
+              <button className={`btn ${running ? 'btn-stop' : 'btn-start'}`} onClick={onToggle}>
+                {running ? 'Stop monitoring' : 'Start monitoring'}
+              </button>
+
+              <div className="vu-meter">
+                <div className="vu-head">
+                  <span className="vu-label">Input signal</span>
+                  <span className="vu-readout">
+                    {running ? `${Math.round(meterPct)}%` : 'OFFLINE'}
+                  </span>
+                </div>
+                <div
+                  className="vu-bars"
+                  role="meter"
+                  aria-label="Input level"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(meterPct)}
+                >
+                  {Array.from({ length: VU_SEGMENTS }, (_, i) => {
+                    const threshold = (i / VU_SEGMENTS) * 100
+                    const lit = running && meterPct > threshold
+                    const zone =
+                      i >= 20 ? 'vu-seg--peak' : i >= 15 ? 'vu-seg--warn' : 'vu-seg--good'
+                    return (
+                      <span
+                        key={i}
+                        className={`vu-seg ${zone} ${lit ? 'lit' : ''}`}
+                        aria-hidden="true"
+                      />
+                    )
+                  })}
+                </div>
               </div>
-              <select
-                id="output"
-                value={outputId}
-                onChange={(e) => onOutputChange(e.target.value)}
-                disabled={!devices.ready}
-              >
-                <option value="">System default</option>
-                {realDevices(devices.outputs).map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </div>
 
-            {cable && (
+              <div className="field">
+                <label htmlFor="input">Microphone</label>
+                <select
+                  id="input"
+                  value={inputId}
+                  onChange={(e) => onInputChange(e.target.value)}
+                  disabled={!devices.ready}
+                >
+                  <option value="">System default</option>
+                  {realDevices(devices.inputs).map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="field">
                 <div className="field-row">
-                  <label htmlFor="route">Route to apps (Discord/games)</label>
+                  <label htmlFor="output">Monitor output</label>
                   <label className="switch">
                     <input
-                      id="route"
+                      id="hear-self"
                       type="checkbox"
-                      checked={routeEnabled}
-                      onChange={(e) => setRouteEnabled(e.target.checked)}
-                      disabled={!devices.ready}
+                      aria-label="Hear yourself"
+                      checked={hearSelf}
+                      onChange={(e) => setHearSelf(e.target.checked)}
                     />
                     <span className="switch-track" aria-hidden="true" />
-                    <span className="switch-label">{routeEnabled ? 'On' : 'Off'}</span>
+                    <span className="switch-label">{hearSelf ? 'Hear' : 'Muted'}</span>
                   </label>
                 </div>
                 <select
-                  id="cable"
-                  value={cableId}
-                  onChange={(e) => onCableChange(e.target.value)}
-                  disabled={!devices.ready || !routeEnabled}
+                  id="output"
+                  value={outputId}
+                  onChange={(e) => onOutputChange(e.target.value)}
+                  disabled={!devices.ready}
                 >
+                  <option value="">System default</option>
                   {realDevices(devices.outputs).map((d) => (
                     <option key={d.deviceId} value={d.deviceId}>
                       {d.label}
                     </option>
                   ))}
                 </select>
-                <p className="hint">
-                  {routeEnabled
-                    ? 'VB-CABLE detected. Set Discord’s input to “CABLE Output” to be heard.'
-                    : 'Routing is off — your voice is monitored only, not sent to other apps.'}
-                </p>
               </div>
-            )}
 
-            <button className={`btn ${running ? 'btn-stop' : 'btn-start'}`} onClick={onToggle}>
-              {running ? 'Stop monitoring' : 'Start monitoring'}
-            </button>
+              {cable && (
+                <div className="field">
+                  <div className="field-row">
+                    <label htmlFor="route">Route to apps (Discord/games)</label>
+                    <label className="switch">
+                      <input
+                        id="route"
+                        type="checkbox"
+                        checked={routeEnabled}
+                        onChange={(e) => setRouteEnabled(e.target.checked)}
+                        disabled={!devices.ready}
+                      />
+                      <span className="switch-track" aria-hidden="true" />
+                      <span className="switch-label">{routeEnabled ? 'On' : 'Off'}</span>
+                    </label>
+                  </div>
+                  <select
+                    id="cable"
+                    value={cableId}
+                    onChange={(e) => onCableChange(e.target.value)}
+                    disabled={!devices.ready || !routeEnabled}
+                  >
+                    {realDevices(devices.outputs).map((d) => (
+                      <option key={d.deviceId} value={d.deviceId}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="hint">
+                    {routeEnabled
+                      ? 'VB-CABLE detected. Set Discord’s input to “CABLE Output” to be heard.'
+                      : 'Routing is off — your voice is monitored only, not sent to other apps.'}
+                  </p>
+                </div>
+              )}
 
-            <div
-              className="meter"
-              role="meter"
-              aria-label="Input level"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(meterPct)}
-            >
-              <div className="meter-fill" style={{ width: `${meterPct}%` }} />
+              <p className="hint">
+                {!running
+                  ? 'Pick devices, click start, and allow the microphone.'
+                  : hearSelf
+                    ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
+                    : 'Self-monitoring is off — flip “Hear” above to check your voice. It still routes to apps and records.'}
+              </p>
+
+              {(error || devices.error) && (
+                <p className="error" role="alert">
+                  ⚠ {error || devices.error}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="card panel-card bento-record">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <span className="panel-index">04</span>Record
+              </h2>
+              <span
+                className={`panel-badge ${
+                  recorder.status === 'recording'
+                    ? 'panel-badge--rec'
+                    : running
+                      ? 'panel-badge--live'
+                      : ''
+                }`}
+              >
+                {recorder.status === 'recording' ? 'REC ●' : running ? 'READY' : 'STANDBY'}
+              </span>
             </div>
 
-            <p className="hint">
-              {!running
-                ? 'Pick devices, click start, and allow the microphone.'
-                : hearSelf
-                  ? 'Speak — you should hear yourself and see the level move. (Headphones avoid feedback.)'
-                  : 'Self-monitoring is off — flip “Hear” above to check your voice. It still routes to apps and records.'}
-            </p>
-
-            {running && (
-              <p className="stat">Reported monitor latency: {latencyMs.toFixed(1)} ms</p>
-            )}
-            {(error || devices.error) && <p className="error" role="alert">⚠ {error || devices.error}</p>}
-          </div>
-        </section>
-
-        {/* --- Record ---------------------------------------------------------- */}
-        <section className="card panel-card">
-          <h2 className="panel-title">Record</h2>
-          <div className="panel">
-            <button
-              className={`btn ${recorder.status === 'recording' ? 'btn-stop' : 'btn-start'}`}
-              onClick={onRecordToggle}
-              disabled={!running}
-            >
-              {recorder.status === 'recording' ? '■ Stop recording' : '● Record'}
-            </button>
-
-            {/* Screen-reader status announces discrete transitions; the visible
-                timer below is hidden from it so the ticking clock isn't read out. */}
-            <span className="sr-only" role="status">
-              {recorder.status === 'recording'
-                ? 'Recording in progress'
-                : recorder.recording
-                  ? 'Recording ready to preview and save'
-                  : ''}
-            </span>
-
-            {recorder.status === 'recording' && (
-              <p className="stat record-elapsed" aria-hidden="true">
-                <span className="record-dot" />
-                Recording… {fmtClock(recorder.elapsedMs)}
-              </p>
-            )}
-
-            {recorder.recording && recorder.status !== 'recording' && (
-              <div className="record-result">
-                <audio className="record-preview" src={recorder.recording.url} controls />
-                <div className="record-actions">
-                  <button className="btn btn-start" onClick={onSaveRecording}>
-                    Save…
-                  </button>
-                  <button className="btn btn-ghost" onClick={recorder.clear}>
-                    Discard
-                  </button>
+            <div className="panel">
+              <div className="record-console" aria-hidden="true">
+                <div className="record-console-left">
+                  <span
+                    className={`record-dot ${recorder.status === 'recording' ? 'active' : ''}`}
+                  />
+                  <span className="record-mix-label">POST-FX VOICE + SOUNDBOARD MIX</span>
                 </div>
-                <p className="stat">
-                  {fmtClock(recorder.recording.durationMs)} ·{' '}
-                  {(recorder.recording.blob.size / 1024).toFixed(0)} KB
-                </p>
+                <span className="record-clock">{fmtClock(recordClockMs)}</span>
               </div>
-            )}
 
-            {recorder.error && <p className="error" role="alert">⚠ {recorder.error}</p>}
+              <button
+                className={`btn ${recorder.status === 'recording' ? 'btn-stop' : 'btn-start'}`}
+                onClick={onRecordToggle}
+                disabled={!running}
+              >
+                {recorder.status === 'recording' ? '■ Stop recording' : '● Record'}
+              </button>
 
-            <p className="hint">
-              {running
-                ? 'Captures your processed voice plus any soundboard clips — the same mix others hear — then saves it as a WebM file.'
-                : 'Start monitoring to record your processed voice.'}
-            </p>
-          </div>
-        </section>
-      </div>
+              {/* Screen-reader status announces discrete transitions; the visible
+                  timer below is hidden from it so the ticking clock isn't read out. */}
+              <span className="sr-only" role="status">
+                {recorder.status === 'recording'
+                  ? 'Recording in progress'
+                  : recorder.recording
+                    ? 'Recording ready to preview and save'
+                    : ''}
+              </span>
+
+              {recorder.status === 'recording' && (
+                <p className="stat record-elapsed" aria-hidden="true">
+                  <span className="record-dot active" />
+                  Recording… {fmtClock(recorder.elapsedMs)}
+                </p>
+              )}
+
+              {recorder.recording && recorder.status !== 'recording' && (
+                <div className="record-result">
+                  <audio className="record-preview" src={recorder.recording.url} controls />
+                  <div className="record-actions">
+                    <button className="btn btn-start" onClick={onSaveRecording}>
+                      Save…
+                    </button>
+                    <button className="btn btn-ghost" onClick={recorder.clear}>
+                      Discard
+                    </button>
+                  </div>
+                  <p className="stat">
+                    {fmtClock(recorder.recording.durationMs)} ·{' '}
+                    {(recorder.recording.blob.size / 1024).toFixed(0)} KB
+                  </p>
+                </div>
+              )}
+
+              {recorder.error && (
+                <p className="error" role="alert">
+                  ⚠ {recorder.error}
+                </p>
+              )}
+
+              <p className="hint">
+                {running
+                  ? 'Captures your processed voice plus any soundboard clips — the same mix others hear — then saves it as a WebM file.'
+                  : 'Start monitoring to record your processed voice.'}
+              </p>
+            </div>
+          </section>
+        </div>
+      </main>
 
       <input
         ref={fileInputRef}
@@ -1024,16 +1201,20 @@ function App(): React.JSX.Element {
 
       {showOnboarding && (
         <section className="card onboarding">
-          <h2 className="onboarding-title">Route into Discord &amp; games</h2>
+          <div className="onboarding-head">
+            <span className="panel-badge">ROUTING MODULE</span>
+            <h2 className="onboarding-title">Route into Discord &amp; games</h2>
+          </div>
           <p className="onboarding-body">
             To send your voice into other apps, install the free{' '}
-            <strong>VB-CABLE</strong> virtual audio device. The app routes your
-            processed voice into it; set the other app’s microphone to{' '}
-            <strong>“CABLE Output”</strong> to be heard.
+            <strong>VB-CABLE</strong> virtual audio device. The app routes your processed voice
+            into it; set the other app’s microphone to <strong>“CABLE Output”</strong> to be heard.
           </p>
           <ol className="onboarding-steps">
             <li>Download &amp; install VB-CABLE, then reboot if prompted.</li>
-            <li>Come back and click <strong>Re-check</strong>.</li>
+            <li>
+              Come back and click <strong>Re-check</strong>.
+            </li>
             <li>Back in Timbre, routing turns on with “CABLE Input” selected automatically.</li>
           </ol>
           <div className="onboarding-actions">

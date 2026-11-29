@@ -67,11 +67,13 @@ function registerRecording(): void {
 
 function createWindow(): void {
   const win = new BrowserWindow({
-    width: 1000,
-    height: 700,
+    width: 1280,
+    height: 820,
+    minWidth: 960,
+    minHeight: 640,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#16181d',
+    backgroundColor: '#0b0c10',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
